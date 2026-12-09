@@ -29,7 +29,7 @@ export default function NewProjectPage() {
         title: title.trim() || inputText.slice(0, 60) + (inputText.length > 60 ? '...' : ''),
         input_text: inputText.trim(),
       });
-      router.push(`/projects/${project.id}/input`);
+      router.push(`/projects/${project.id}/analysis`);
     } catch (e: any) {
       setError(e.response?.data?.detail || 'Failed to create project');
       setLoading(false);

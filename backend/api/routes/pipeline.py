@@ -441,7 +441,18 @@ async def generate_project_analysis(
         analysis = {"summary": raw_resp, "attached_files": attached_names}
     analysis["attached_files"] = attached_names
     _save_output(db, project_id, "analysis", analysis)
-    return {"analysis": analysis}
+
+    from datetime import datetime, timezone
+    history = _get_output(db, project_id, "analysis_history") or {"versions": []}
+    versions = history.get("versions", [])
+    versions.append({
+        "version": len(versions) + 1,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "note": "Initial generation" if not versions else "Regenerated",
+        "analysis": analysis,
+    })
+    _save_output(db, project_id, "analysis_history", {"versions": versions[-10:]})
+    return {"analysis": analysis, "history": versions[-10:]}
 
 
 class RefineAnalysisRequest(BaseModel):
@@ -479,4 +490,15 @@ async def refine_project_analysis(
     except Exception:
         updated = {**current, "summary": raw_resp}
     _save_output(db, req.project_id, "analysis", updated)
-    return {"analysis": updated}
+
+    from datetime import datetime, timezone
+    history = _get_output(db, req.project_id, "analysis_history") or {"versions": []}
+    versions = history.get("versions", [])
+    versions.append({
+        "version": len(versions) + 1,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "note": f"Refined: {req.feedback[:60]}",
+        "analysis": updated,
+    })
+    _save_output(db, req.project_id, "analysis_history", {"versions": versions[-10:]})
+    return {"analysis": updated, "history": versions[-10:]}

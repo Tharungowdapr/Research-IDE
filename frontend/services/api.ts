@@ -10,8 +10,11 @@ const api: AxiosInstance = axios.create({
   timeout: 300000, // 5 minutes for LLM calls with full text enrichment
 });
 
-// Request interceptor: attach auth token
+// Request interceptor: attach auth token and let browser set multipart boundary for FormData
 api.interceptors.request.use((config) => {
+  if (config.data instanceof FormData && config.headers) {
+    delete config.headers['Content-Type'];
+  }
   if (typeof window !== 'undefined') {
     try {
       const stored = localStorage.getItem('research-ide-auth');
@@ -99,9 +102,7 @@ export const pipelineAPI = {
     form.append('project_id', projectId);
     form.append('description', description);
     files.forEach((f) => form.append('files', f));
-    return api.post('/pipeline/project-analysis', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }).then((r) => r.data);
+    return api.post('/pipeline/project-analysis', form).then((r) => r.data);
   },
 
   refineProjectAnalysis: (projectId: string, feedback: string) =>

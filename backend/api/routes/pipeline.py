@@ -420,23 +420,30 @@ async def generate_project_analysis(
         combined_context += "\nAttached Files:\n" + "\n\n".join(file_sections)
 
     from core.llm_client import build_llm_client_for_user
-    client = build_llm_client_for_user(current_user)
-    prompt = (
-        "Analyze the following project description and any attached files, and produce a detailed, "
-        "structured Project Analysis & Outline in JSON with keys: "
-        "\"summary\" (string), \"domain\" (string), \"problem_statement\" (string), "
-        "\"objectives\" (list of strings), \"methodology_outline\" (list of {\"phase\": string, \"details\": string}), "
-        "\"tech_stack_and_data\" (list of strings), \"deliverables\" (list of strings), "
-        "\"risks_and_questions\" (list of strings).\n\n"
-        f"{combined_context[:18000]}"
-    )
-    raw_resp, _ = await client.complete(
-        prompt,
-        system="You are an expert research and software architect. Return valid JSON only.",
-        json_mode=True,
-    )
     try:
-        analysis = json.loads(raw_resp)
+        client = build_llm_client_for_user(current_user)
+        prompt = (
+            "Analyze the following project description and any attached files, and produce a detailed, "
+            "structured Project Analysis & Outline in valid JSON (no markdown fences) with keys: "
+            "\"summary\" (string), \"domain\" (string), \"problem_statement\" (string), "
+            "\"objectives\" (list of strings), \"methodology_outline\" (list of {\"phase\": string, \"details\": string}), "
+            "\"tech_stack_and_data\" (list of strings), \"deliverables\" (list of strings), "
+            "\"risks_and_questions\" (list of strings).\n\n"
+            f"{combined_context[:18000]}"
+        )
+        raw_resp = await client.complete(
+            prompt,
+            system="You are an expert research and software architect. Return valid JSON only, with no markdown code fences.",
+            json_mode=False,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Project analysis failed: {str(e)}")
+
+    cleaned = raw_resp.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    try:
+        analysis = json.loads(cleaned)
     except Exception:
         analysis = {"summary": raw_resp, "attached_files": attached_names}
     analysis["attached_files"] = attached_names
@@ -473,20 +480,27 @@ async def refine_project_analysis(
         raise HTTPException(status_code=400, detail="No existing project analysis to refine.")
 
     from core.llm_client import build_llm_client_for_user
-    client = build_llm_client_for_user(current_user)
-    prompt = (
-        "Update the following Project Analysis JSON according to the user's requested changes. "
-        "Keep the same JSON structure and return valid JSON only.\n\n"
-        f"Current Analysis:\n{json.dumps(current, indent=2)}\n\n"
-        f"User Requested Changes:\n{req.feedback}"
-    )
-    raw_resp, _ = await client.complete(
-        prompt,
-        system="You are an expert research and software architect. Return valid JSON only.",
-        json_mode=True,
-    )
     try:
-        updated = json.loads(raw_resp)
+        client = build_llm_client_for_user(current_user)
+        prompt = (
+            "Update the following Project Analysis JSON according to the user's requested changes. "
+            "Keep the same JSON structure and return valid JSON only (no markdown fences).\n\n"
+            f"Current Analysis:\n{json.dumps(current, indent=2)}\n\n"
+            f"User Requested Changes:\n{req.feedback}"
+        )
+        raw_resp = await client.complete(
+            prompt,
+            system="You are an expert research and software architect. Return valid JSON only, with no markdown code fences.",
+            json_mode=False,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Refinement failed: {str(e)}")
+
+    cleaned = raw_resp.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    try:
+        updated = json.loads(cleaned)
     except Exception:
         updated = {**current, "summary": raw_resp}
     _save_output(db, req.project_id, "analysis", updated)

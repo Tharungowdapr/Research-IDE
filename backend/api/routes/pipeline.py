@@ -5,7 +5,7 @@ Pipeline Routes: NLP Intent Extraction, Paper Retrieval, Auto-Pipeline
 import json
 import logging
 import asyncio
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -364,3 +364,119 @@ def _get_output(db: Session, project_id: str, output_type: str) -> Optional[dict
         Output.output_type == output_type
     ).first()
     return o.data if o else None
+
+
+def _extract_upload_text(filename: str, content: bytes) -> str:
+    """Extract text from PDF, DOCX, or plain-text/code/data files."""
+    lower = (filename or "").lower()
+    if lower.endswith(".pdf"):
+        try:
+            import io
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(content))
+            return "\n".join(page.extract_text() or "" for page in reader.pages)[:12000]
+        except Exception as e:
+            return f"[Could not parse PDF {filename}: {e}]"
+    if lower.endswith(".docx"):
+        try:
+            import io
+            from docx import Document
+            doc = Document(io.BytesIO(content))
+            return "\n".join(p.text for p in doc.paragraphs)[:12000]
+        except Exception as e:
+            return f"[Could not parse DOCX {filename}: {e}]"
+    if lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")):
+        return f"[Attached image: {filename} ({len(content)} bytes)]"
+    try:
+        return content.decode("utf-8", errors="replace")[:12000]
+    except Exception:
+        return f"[Binary file attached: {filename} ({len(content)} bytes)]"
+
+
+@router.post("/project-analysis")
+async def generate_project_analysis(
+    project_id: str = Form(...),
+    description: Optional[str] = Form(None),
+    files: List[UploadFile] = File(default=[]),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Generate a detailed Project Analysis & Outline from user description and uploaded files."""
+    project = _get_project(project_id, current_user.id, db)
+    if description and description.strip():
+        project.raw_input = description.strip()
+        db.commit()
+
+    file_sections = []
+    attached_names = []
+    for f in files:
+        raw = await f.read()
+        attached_names.append(f.filename or "file")
+        extracted = _extract_upload_text(f.filename or "file", raw)
+        file_sections.append(f"--- File: {f.filename} ---\n{extracted}")
+
+    combined_context = f"Project Title: {project.title}\nDescription:\n{project.raw_input or ''}\n"
+    if file_sections:
+        combined_context += "\nAttached Files:\n" + "\n\n".join(file_sections)
+
+    from core.llm_client import build_llm_client_for_user
+    client = build_llm_client_for_user(current_user)
+    prompt = (
+        "Analyze the following project description and any attached files, and produce a detailed, "
+        "structured Project Analysis & Outline in JSON with keys: "
+        "\"summary\" (string), \"domain\" (string), \"problem_statement\" (string), "
+        "\"objectives\" (list of strings), \"methodology_outline\" (list of {\"phase\": string, \"details\": string}), "
+        "\"tech_stack_and_data\" (list of strings), \"deliverables\" (list of strings), "
+        "\"risks_and_questions\" (list of strings).\n\n"
+        f"{combined_context[:18000]}"
+    )
+    raw_resp, _ = await client.complete(
+        prompt,
+        system="You are an expert research and software architect. Return valid JSON only.",
+        json_mode=True,
+    )
+    try:
+        analysis = json.loads(raw_resp)
+    except Exception:
+        analysis = {"summary": raw_resp, "attached_files": attached_names}
+    analysis["attached_files"] = attached_names
+    _save_output(db, project_id, "analysis", analysis)
+    return {"analysis": analysis}
+
+
+class RefineAnalysisRequest(BaseModel):
+    project_id: str
+    feedback: str
+
+
+@router.post("/project-analysis/refine")
+async def refine_project_analysis(
+    req: RefineAnalysisRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Refine the current Project Analysis based on user-suggested changes."""
+    _get_project(req.project_id, current_user.id, db)
+    current = _get_output(db, req.project_id, "analysis")
+    if not current:
+        raise HTTPException(status_code=400, detail="No existing project analysis to refine.")
+
+    from core.llm_client import build_llm_client_for_user
+    client = build_llm_client_for_user(current_user)
+    prompt = (
+        "Update the following Project Analysis JSON according to the user's requested changes. "
+        "Keep the same JSON structure and return valid JSON only.\n\n"
+        f"Current Analysis:\n{json.dumps(current, indent=2)}\n\n"
+        f"User Requested Changes:\n{req.feedback}"
+    )
+    raw_resp, _ = await client.complete(
+        prompt,
+        system="You are an expert research and software architect. Return valid JSON only.",
+        json_mode=True,
+    )
+    try:
+        updated = json.loads(raw_resp)
+    except Exception:
+        updated = {**current, "summary": raw_resp}
+    _save_output(db, req.project_id, "analysis", updated)
+    return {"analysis": updated}

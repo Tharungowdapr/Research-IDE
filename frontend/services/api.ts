@@ -94,6 +94,19 @@ export const pipelineAPI = {
   analyzeNLP: (projectId: string, text?: string) =>
     api.post('/pipeline/analyze', { project_id: projectId, text }).then((r) => r.data),
 
+  projectAnalysis: (projectId: string, description: string, files: File[]) => {
+    const form = new FormData();
+    form.append('project_id', projectId);
+    form.append('description', description);
+    files.forEach((f) => form.append('files', f));
+    return api.post('/pipeline/project-analysis', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then((r) => r.data);
+  },
+
+  refineProjectAnalysis: (projectId: string, feedback: string) =>
+    api.post('/pipeline/project-analysis/refine', { project_id: projectId, feedback }).then((r) => r.data),
+
   extractIntent: (projectId: string, text?: string) =>
     api.post('/pipeline/intent', { project_id: projectId, text }).then((r) => r.data),
 

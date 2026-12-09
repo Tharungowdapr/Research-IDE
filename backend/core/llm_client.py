@@ -32,7 +32,7 @@ PROVIDER_DEFAULTS = {
     LLMProvider.ANTHROPIC: "claude-sonnet-4-5",
     LLMProvider.GROQ: "llama-3.3-70b-versatile",
     LLMProvider.GEMINI: "gemini-2.5-flash",
-    LLMProvider.COHERE: "command-r",
+    LLMProvider.COHERE: "command-r-08-2024",
     LLMProvider.OLLAMA: "llama3.2",
     LLMProvider.OPENROUTER: "meta-llama/llama-3.3-70b-instruct:free",
     LLMProvider.XAI: "grok-3-mini",
@@ -41,10 +41,10 @@ PROVIDER_DEFAULTS = {
 # Available models per provider (for UI display)
 PROVIDER_MODELS = {
     LLMProvider.OPENAI: [
-        {"id": "gpt-4o", "name": "GPT-4o (Best)", "context": "128k"},
-        {"id": "gpt-4o-mini", "name": "GPT-4o Mini (Fast, Cheap)", "context": "128k"},
-        {"id": "gpt-4-turbo", "name": "GPT-4 Turbo", "context": "128k"},
-        {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo (Fastest)", "context": "16k"},
+        {"id": "gpt-4.1", "name": "GPT-4.1 (Best)", "context": "1M"},
+        {"id": "gpt-4.1-mini", "name": "GPT-4.1 Mini (Fast, Cheap)", "context": "1M"},
+        {"id": "gpt-4o", "name": "GPT-4o", "context": "128k"},
+        {"id": "gpt-4o-mini", "name": "GPT-4o Mini", "context": "128k"},
     ],
     LLMProvider.ANTHROPIC: [
         {"id": "claude-opus-4-5", "name": "Claude Opus 4.5 (Best)", "context": "200k"},
@@ -63,9 +63,9 @@ PROVIDER_MODELS = {
         {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "context": "1M"},
     ],
     LLMProvider.COHERE: [
-        {"id": "command-r-plus", "name": "Command R+ (Best)", "context": "128k"},
-        {"id": "command-r", "name": "Command R (Balanced)", "context": "128k"},
-        {"id": "command", "name": "Command (Fast)", "context": "4k"},
+        {"id": "command-a-03-2025", "name": "Command A (Best)", "context": "256k"},
+        {"id": "command-r-plus-08-2024", "name": "Command R+ (Balanced)", "context": "128k"},
+        {"id": "command-r-08-2024", "name": "Command R (Fast)", "context": "128k"},
     ],
     LLMProvider.OLLAMA: [],  # Populated dynamically
     LLMProvider.OPENROUTER: [

@@ -514,6 +514,81 @@ async def generate_project_analysis(
     return {"analysis": analysis, "history": versions[-10:]}
 
 
+class StreamAnalysisRequest(BaseModel):
+    project_id: str
+    description: Optional[str] = None
+
+
+@router.post("/project-analysis/stream")
+async def stream_project_analysis(
+    req: StreamAnalysisRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Stream Project Analysis generation live via SSE."""
+    project = _get_project(req.project_id, current_user.id, db)
+    if req.description and req.description.strip():
+        project.input_text = req.description.strip()
+        db.commit()
+
+    file_sections = []
+    attached_names = []
+    stored_files = (_get_output(db, req.project_id, "uploaded_files") or {}).get("files", [])
+    for sf in stored_files:
+        attached_names.append(sf["name"])
+        file_sections.append(f"--- File: {sf['name']} ---\n{sf['text']}")
+
+    combined_context = f"Project Title: {project.title}\nDescription:\n{project.input_text or ''}\n"
+    if file_sections:
+        combined_context += "\nAttached Files:\n" + "\n\n".join(file_sections)
+
+    async def event_gen():
+        from core.llm_client import build_llm_client_for_user
+        from datetime import datetime, timezone
+        try:
+            client = build_llm_client_for_user(current_user, max_tokens=4096)
+            prompt = (
+                "Analyze the following project description and any attached files, and produce a detailed, "
+                "structured Project Analysis & Outline in valid JSON (no markdown fences) with keys: "
+                "\"summary\" (string), \"domain\" (string), \"problem_statement\" (string), "
+                "\"objectives\" (list of strings), \"methodology_outline\" (list of {\"phase\": string, \"details\": string}), "
+                "\"tech_stack_and_data\" (list of strings), \"deliverables\" (list of strings), "
+                "\"risks_and_questions\" (list of strings).\n\n"
+                f"{combined_context[:18000]}"
+            )
+            full_text = ""
+            async for chunk in client.stream_complete(
+                prompt,
+                system="You are an expert research and software architect. Return valid JSON only, with no markdown code fences.",
+                json_mode=False,
+            ):
+                full_text += chunk
+                yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
+
+            analysis = _parse_analysis_json(full_text) or {"summary": full_text, "attached_files": attached_names}
+            analysis["attached_files"] = attached_names
+            _save_output(db, req.project_id, "analysis", analysis)
+
+            history = _get_output(db, req.project_id, "analysis_history") or {"versions": []}
+            versions = history.get("versions", [])
+            versions.append({
+                "version": len(versions) + 1,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "note": "Initial generation" if not versions else "Regenerated",
+                "analysis": analysis,
+            })
+            _save_output(db, req.project_id, "analysis_history", {"versions": versions[-10:]})
+            yield f"data: {json.dumps({'type': 'done', 'analysis': analysis, 'history': versions[-10:]})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 class RefineAnalysisRequest(BaseModel):
     project_id: str
     feedback: str

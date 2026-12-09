@@ -68,24 +68,31 @@ export default function ProjectAnalysisPage() {
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [streamText, setStreamText] = useState('');
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState('');
 
   const runAnalysis = async (desc: string) => {
     setAnalyzing(true);
+    setStreamText('');
     setError('');
-    try {
-      const result = await pipelineAPI.projectAnalysis(id, desc, []);
-      setAnalysis(normalizeAnalysis(result.analysis));
-      if (result.history) {
-        setHistory(result.history);
-        setActiveVersion(result.history[result.history.length - 1]?.version ?? null);
+    pipelineAPI.streamProjectAnalysis(
+      id,
+      desc,
+      (chunk) => setStreamText((prev) => prev + chunk),
+      (data) => {
+        setAnalysis(normalizeAnalysis(data.analysis));
+        if (data.history) {
+          setHistory(data.history);
+          setActiveVersion(data.history[data.history.length - 1]?.version ?? null);
+        }
+        setAnalyzing(false);
+      },
+      (err) => {
+        setError(err || 'Project analysis failed.');
+        setAnalyzing(false);
       }
-    } catch (e: any) {
-      setError(e.response?.data?.detail || e.message || 'Project analysis failed.');
-    } finally {
-      setAnalyzing(false);
-    }
+    );
   };
 
   useEffect(() => {
@@ -289,12 +296,18 @@ export default function ProjectAnalysisPage() {
         </div>
 
         {analyzing ? (
-          <div className="py-16 text-center space-y-3">
-            <Loader2 size={28} className="mx-auto animate-spin text-brand-400" />
-            <p className="text-sm font-medium text-[var(--text-primary)]">Generating Project Analysis...</p>
-            <p className="text-xs text-[var(--text-muted)]">
-              Extracting details from your brief and uploaded files.
-            </p>
+          <div className="py-8 space-y-3">
+            <div className="flex items-center gap-2 text-brand-400">
+              <Loader2 size={16} className="animate-spin" />
+              <p className="text-xs font-medium text-[var(--text-primary)]">
+                Streaming Project Analysis...
+              </p>
+            </div>
+            {streamText && (
+              <pre className="rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] p-3 text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-72 overflow-y-auto font-mono">
+                {streamText}
+              </pre>
+            )}
           </div>
         ) : !analysis ? (
           <div className="py-12 text-center space-y-2">

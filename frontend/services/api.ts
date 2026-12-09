@@ -112,6 +112,37 @@ export const pipelineAPI = {
     return api.post('/pipeline/project-analysis', form).then((r) => r.data);
   },
 
+  streamProjectAnalysis: (
+    projectId: string,
+    description: string,
+    onToken: (chunk: string) => void,
+    onDone: (data: { analysis: any; history: any[] }) => void,
+    onError: (err: string) => void
+  ) => {
+    const token = getAccessToken();
+    fetchEventSource(`${API_URL}/api/pipeline/project-analysis/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ project_id: projectId, description }),
+      onmessage(ev) {
+        if (!ev.data) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'token') onToken(msg.content);
+          else if (msg.type === 'done') onDone({ analysis: msg.analysis, history: msg.history });
+          else if (msg.type === 'error') onError(msg.message);
+        } catch {}
+      },
+      onerror(err) {
+        onError(err?.message || 'Stream connection error');
+        throw err;
+      },
+    });
+  },
+
   refineProjectAnalysis: (projectId: string, feedback: string) =>
     api.post('/pipeline/project-analysis/refine', { project_id: projectId, feedback }).then((r) => r.data),
 

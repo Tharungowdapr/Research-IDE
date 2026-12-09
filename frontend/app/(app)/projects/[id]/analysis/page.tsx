@@ -8,6 +8,22 @@ import {
 } from 'lucide-react';
 import { projectsAPI, pipelineAPI } from '@/services/api';
 
+function normalizeAnalysis(raw: any): any {
+  if (!raw) return null;
+  if (typeof raw === 'object' && typeof raw.summary === 'string' && raw.summary.trim().startsWith('{')) {
+    const s = raw.summary.trim();
+    for (const suffix of ['', '}', ']}', '"]}']) {
+      try {
+        const parsed = JSON.parse(s + suffix);
+        if (parsed && typeof parsed === 'object') {
+          return { ...raw, ...parsed };
+        }
+      } catch {}
+    }
+  }
+  return raw;
+}
+
 function analysisToMarkdown(a: any): string {
   if (!a) return '';
   const lines: string[] = [];
@@ -60,7 +76,7 @@ export default function ProjectAnalysisPage() {
     setError('');
     try {
       const result = await pipelineAPI.projectAnalysis(id, desc, []);
-      setAnalysis(result.analysis);
+      setAnalysis(normalizeAnalysis(result.analysis));
       if (result.history) {
         setHistory(result.history);
         setActiveVersion(result.history[result.history.length - 1]?.version ?? null);
@@ -80,7 +96,7 @@ export default function ProjectAnalysisPage() {
         const initialDesc = p.input_text || p.raw_input || '';
         setDescription(initialDesc);
         if (p.outputs?.analysis) {
-          setAnalysis(p.outputs.analysis);
+          setAnalysis(normalizeAnalysis(p.outputs.analysis));
           if (p.outputs?.analysis_history?.versions) {
             const vers = p.outputs.analysis_history.versions;
             setHistory(vers);
@@ -106,7 +122,7 @@ export default function ProjectAnalysisPage() {
     setError('');
     try {
       const result = await pipelineAPI.refineProjectAnalysis(id, feedback);
-      setAnalysis(result.analysis);
+      setAnalysis(normalizeAnalysis(result.analysis));
       if (result.history) {
         setHistory(result.history);
         setActiveVersion(result.history[result.history.length - 1]?.version ?? null);

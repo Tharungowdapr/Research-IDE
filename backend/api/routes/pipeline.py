@@ -412,6 +412,24 @@ async def upload_project_files(
     return {"uploaded": [f["name"] for f in saved_files]}
 
 
+def _parse_analysis_json(raw_resp: str) -> Optional[dict]:
+    """Parse JSON from LLM output, repairing common truncation or markdown fence issues."""
+    cleaned = raw_resp.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    start = cleaned.find("{")
+    if start != -1:
+        cleaned = cleaned[start:]
+    for suffix in ("", "}", "]}", "\"]}", "\"]}"):
+        try:
+            data = json.loads(cleaned + suffix)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return None
+
+
 @router.post("/project-analysis")
 async def generate_project_analysis(
     project_id: str = Form(...),
@@ -447,7 +465,7 @@ async def generate_project_analysis(
 
     from core.llm_client import build_llm_client_for_user
     try:
-        client = build_llm_client_for_user(current_user)
+        client = build_llm_client_for_user(current_user, max_tokens=4096)
         prompt = (
             "Analyze the following project description and any attached files, and produce a detailed, "
             "structured Project Analysis & Outline in valid JSON (no markdown fences) with keys: "
@@ -465,13 +483,7 @@ async def generate_project_analysis(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Project analysis failed: {str(e)}")
 
-    cleaned = raw_resp.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-    try:
-        analysis = json.loads(cleaned)
-    except Exception:
-        analysis = {"summary": raw_resp, "attached_files": attached_names}
+    analysis = _parse_analysis_json(raw_resp) or {"summary": raw_resp, "attached_files": attached_names}
     analysis["attached_files"] = attached_names
     _save_output(db, project_id, "analysis", analysis)
 
@@ -507,7 +519,7 @@ async def refine_project_analysis(
 
     from core.llm_client import build_llm_client_for_user
     try:
-        client = build_llm_client_for_user(current_user)
+        client = build_llm_client_for_user(current_user, max_tokens=4096)
         prompt = (
             "Update the following Project Analysis JSON according to the user's requested changes. "
             "Keep the same JSON structure and return valid JSON only (no markdown fences).\n\n"
@@ -522,13 +534,7 @@ async def refine_project_analysis(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Refinement failed: {str(e)}")
 
-    cleaned = raw_resp.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-    try:
-        updated = json.loads(cleaned)
-    except Exception:
-        updated = {**current, "summary": raw_resp}
+    updated = _parse_analysis_json(raw_resp) or {**current, "summary": raw_resp}
     _save_output(db, req.project_id, "analysis", updated)
 
     from datetime import datetime, timezone

@@ -30,7 +30,7 @@ class LLMProvider(str, Enum):
 PROVIDER_DEFAULTS = {
     LLMProvider.OPENAI: "gpt-4o-mini",
     LLMProvider.ANTHROPIC: "claude-sonnet-4-5",
-    LLMProvider.GROQ: "llama-3.3-70b-versatile",
+    LLMProvider.GROQ: "openai/gpt-oss-20b",
     LLMProvider.GEMINI: "gemini-2.5-flash",
     LLMProvider.COHERE: "command-r-08-2024",
     LLMProvider.OLLAMA: "llama3.2",
@@ -52,10 +52,10 @@ PROVIDER_MODELS = {
         {"id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5 (Fast)", "context": "200k"},
     ],
     LLMProvider.GROQ: [
-        {"id": "llama-3.3-70b-versatile", "name": "Llama 3.3 70B (Best)", "context": "128k"},
-        {"id": "meta-llama/llama-4-scout-17b-16e-instruct", "name": "Llama 4 Scout 17B", "context": "128k"},
-        {"id": "llama-3.1-8b-instant", "name": "Llama 3.1 8B (Fastest)", "context": "128k"},
-        {"id": "qwen/qwen3-32b", "name": "Qwen3 32B", "context": "128k"},
+        {"id": "openai/gpt-oss-120b", "name": "GPT-OSS 120B (Best)", "context": "128k"},
+        {"id": "openai/gpt-oss-20b", "name": "GPT-OSS 20B (Fast)", "context": "128k"},
+        {"id": "qwen/qwen3.8-27b", "name": "Qwen 3.8 27B", "context": "128k"},
+        {"id": "allam-2-7b", "name": "ALLaM 2 7B", "context": "32k"},
     ],
     LLMProvider.GEMINI: [
         {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro (Best)", "context": "1M"},

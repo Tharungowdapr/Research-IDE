@@ -393,6 +393,25 @@ def _extract_upload_text(filename: str, content: bytes) -> str:
         return f"[Binary file attached: {filename} ({len(content)} bytes)]"
 
 
+@router.post("/upload-files")
+async def upload_project_files(
+    project_id: str = Form(...),
+    files: List[UploadFile] = File(default=[]),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Extract text from uploaded files and attach them to the project for analysis."""
+    _get_project(project_id, current_user.id, db)
+    existing = _get_output(db, project_id, "uploaded_files") or {"files": []}
+    saved_files = existing.get("files", [])
+    for f in files:
+        raw = await f.read()
+        extracted = _extract_upload_text(f.filename or "file", raw)
+        saved_files.append({"name": f.filename or "file", "text": extracted})
+    _save_output(db, project_id, "uploaded_files", {"files": saved_files})
+    return {"uploaded": [f["name"] for f in saved_files]}
+
+
 @router.post("/project-analysis")
 async def generate_project_analysis(
     project_id: str = Form(...),
@@ -409,6 +428,13 @@ async def generate_project_analysis(
 
     file_sections = []
     attached_names = []
+
+    # Include files previously uploaded on /projects/new
+    stored_files = (_get_output(db, project_id, "uploaded_files") or {}).get("files", [])
+    for sf in stored_files:
+        attached_names.append(sf["name"])
+        file_sections.append(f"--- File: {sf['name']} ---\n{sf['text']}")
+
     for f in files:
         raw = await f.read()
         attached_names.append(f.filename or "file")

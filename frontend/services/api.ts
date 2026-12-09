@@ -97,7 +97,14 @@ export const pipelineAPI = {
   analyzeNLP: (projectId: string, text?: string) =>
     api.post('/pipeline/analyze', { project_id: projectId, text }).then((r) => r.data),
 
-  projectAnalysis: (projectId: string, description: string, files: File[]) => {
+  uploadProjectFiles: (projectId: string, files: File[]) => {
+    const form = new FormData();
+    form.append('project_id', projectId);
+    files.forEach((f) => form.append('files', f));
+    return api.post('/pipeline/upload-files', form).then((r) => r.data);
+  },
+
+  projectAnalysis: (projectId: string, description: string, files: File[] = []) => {
     const form = new FormData();
     form.append('project_id', projectId);
     form.append('description', description);

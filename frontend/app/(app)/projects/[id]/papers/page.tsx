@@ -5,9 +5,9 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   BookOpen, ExternalLink, Users, Calendar, Star, ArrowRight,
   Loader2, Search, AlertCircle, FileText, ChevronDown, ChevronUp,
-  BookMarked, Share2, Filter,
+  BookMarked, Share2, Filter, RefreshCw,
 } from 'lucide-react';
-import { projectsAPI, agentsAPI, papersAPI } from '@/services/api';
+import { projectsAPI, agentsAPI, papersAPI, pipelineAPI } from '@/services/api';
 import { showToast } from '@/components/ErrorToast';
 import { LiteratureReview } from '@/components/LiteratureReview';
 import CitationGraph from '@/components/CitationGraph';
@@ -20,6 +20,7 @@ export default function PapersPage() {
   const [selectedPaper, setSelectedPaper] = useState<any>(null);
   const [expandedPaperId, setExpandedPaperId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -60,6 +61,22 @@ export default function PapersPage() {
     } catch (e: any) {
       console.error('Failed to fetch full text:', e);
       showToast('Failed to fetch full text: ' + e.message, 'error');
+    }
+  };
+
+  const handleFetchPapers = async () => {
+    setFetching(true);
+    setError('');
+    try {
+      const res = await pipelineAPI.retrievePapers(id, 20);
+      setPapers(res.papers || []);
+      if (!res.papers || res.papers.length === 0) {
+        setError('No papers found for this query. Try refining your project description or retrying.');
+      }
+    } catch (e: any) {
+      setError(e.response?.data?.detail || 'Failed to retrieve papers.');
+    } finally {
+      setFetching(false);
     }
   };
 
@@ -109,19 +126,34 @@ export default function PapersPage() {
             Step 2 of 13 — {papers.length} papers retrieved
           </p>
         </div>
-        <button
-          onClick={handleAnalyzeGaps}
-          disabled={analyzing || papers.length === 0}
-          className="btn-primary"
-        >
-          {analyzing ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} />}
-          {analyzing ? 'Analyzing...' : 'Analyze Gaps'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleFetchPapers}
+            disabled={fetching}
+            className="btn-secondary flex items-center gap-1.5 text-xs"
+          >
+            {fetching ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+            {fetching ? 'Fetching...' : papers.length > 0 ? 'Refresh Papers' : 'Fetch Papers'}
+          </button>
+          <button
+            onClick={handleAnalyzeGaps}
+            disabled={analyzing || papers.length === 0}
+            className="btn-primary"
+          >
+            {analyzing ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} />}
+            {analyzing ? 'Analyzing...' : 'Analyze Gaps'}
+          </button>
+        </div>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400 flex items-center gap-2">
-          <AlertCircle size={14} /> {String(error)}
+        <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={14} /> {String(error)}
+          </div>
+          <button onClick={handleFetchPapers} disabled={fetching} className="btn-secondary text-xs px-2.5 py-1 flex items-center gap-1">
+            <RefreshCw size={12} /> Retry
+          </button>
         </div>
       )}
 

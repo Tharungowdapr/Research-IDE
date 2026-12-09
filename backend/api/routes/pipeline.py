@@ -110,9 +110,23 @@ async def run_paper_retrieval(
     elif analysis_output:
         queries = analysis_output.get("search_queries", [])
         keyphrases = analysis_output.get("keyphrases", [])
-        keywords = [kp["phrase"] for kp in keyphrases[:10]]
-    else:
-        raise HTTPException(status_code=400, detail="Run NLP analysis or intent extraction first")
+        keywords = [kp["phrase"] for kp in keyphrases[:10]] if isinstance(keyphrases, list) else []
+
+    if not queries:
+        try:
+            llm = build_llm_client_for_user(current_user)
+            intent_output = await extract_intent(project.input_text or project.title or "", llm)
+            _save_output(db, project.id, "intent", intent_output)
+            queries = intent_output.get("queries", [])
+            keywords = intent_output.get("keywords", [])
+        except Exception:
+            pass
+
+    if not queries:
+        fallback = (project.title or project.input_text or "").strip()[:100]
+        if not fallback:
+            raise HTTPException(status_code=400, detail="No project description or search queries available.")
+        queries = [fallback]
 
     try:
         papers = await retrieve_papers(queries, keywords, max_results=body.max_papers, db=db)

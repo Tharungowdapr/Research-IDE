@@ -423,7 +423,7 @@ async def generate_project_analysis(
     """Generate a detailed Project Analysis & Outline from user description and uploaded files."""
     project = _get_project(project_id, current_user.id, db)
     if description and description.strip():
-        project.raw_input = description.strip()
+        project.input_text = description.strip()
         db.commit()
 
     file_sections = []
@@ -441,7 +441,7 @@ async def generate_project_analysis(
         extracted = _extract_upload_text(f.filename or "file", raw)
         file_sections.append(f"--- File: {f.filename} ---\n{extracted}")
 
-    combined_context = f"Project Title: {project.title}\nDescription:\n{project.raw_input or ''}\n"
+    combined_context = f"Project Title: {project.title}\nDescription:\n{project.input_text or ''}\n"
     if file_sections:
         combined_context += "\nAttached Files:\n" + "\n\n".join(file_sections)
 

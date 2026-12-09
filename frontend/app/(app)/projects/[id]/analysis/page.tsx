@@ -77,7 +77,7 @@ export default function ProjectAnalysisPage() {
       try {
         const p = await projectsAPI.get(id);
         setProject(p);
-        const initialDesc = p.raw_input || '';
+        const initialDesc = p.input_text || p.raw_input || '';
         setDescription(initialDesc);
         if (p.outputs?.analysis) {
           setAnalysis(p.outputs.analysis);

@@ -747,6 +747,12 @@ class LLMClient:
             if isinstance(result, tuple):
                 return {"success": True, "response": result[0][:50]}
             return {"success": True, "response": result[:50]}
+        except httpx.HTTPStatusError as e:
+            self.max_tokens = original_max if 'original_max' in locals() else 2048
+            return {
+                "success": False,
+                "error": f"HTTP {e.response.status_code} for {self.provider.value} (model={self.model}): {e.response.text[:300]}",
+            }
         except Exception as e:
             self.max_tokens = original_max if 'original_max' in locals() else 2048
             error_msg = str(e)

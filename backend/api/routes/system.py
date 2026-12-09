@@ -131,3 +131,44 @@ async def system_stream(current_user: User = Depends(get_current_user)):
 
     return StreamingResponse(generator(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/llm-health")
+async def llm_health(current_user: User = Depends(get_current_user)):
+    """Report per-provider key source and decryption status for the current user (never returns keys)."""
+    import os
+    from core.llm_client import LLMProvider
+    from core.security import decrypt_api_key
+
+    env_key_map = {
+        "groq": "GROQ_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "anthropic": "ANTHROPIC_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+        "cohere": "COHERE_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+        "xai": "XAI_API_KEY",
+    }
+    user_keys = current_user.llm_api_keys or {}
+    providers = {}
+    for p in LLMProvider:
+        pid = p.value
+        if pid in user_keys and user_keys[pid]:
+            decrypted = decrypt_api_key(user_keys[pid])
+            if decrypted:
+                providers[pid] = {"source": "user", "decrypt": "ok"}
+            else:
+                env_var = env_key_map.get(pid)
+                has_env = bool(env_var and os.environ.get(env_var))
+                providers[pid] = {
+                    "source": "env" if has_env else "none",
+                    "decrypt": "failed",
+                }
+        else:
+            env_var = env_key_map.get(pid)
+            has_env = bool(env_var and os.environ.get(env_var))
+            providers[pid] = {
+                "source": "env" if has_env else "none",
+                "decrypt": "n/a",
+            }
+    return {"providers": providers}

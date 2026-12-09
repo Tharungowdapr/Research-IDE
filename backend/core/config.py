@@ -7,6 +7,9 @@ from pydantic_settings import BaseSettings
 from typing import List
 import os
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 _DEFAULT_SECRET = "change-this-in-production-use-a-long-random-string"
@@ -81,6 +84,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "ENCRYPTION_KEY is set to an insecure default. "
                 "Set a 32-char ENCRYPTION_KEY in your .env file."
+            )
+        if not self.DEBUG and self.DATABASE_URL.startswith("sqlite"):
+            logger.warning(
+                "WARNING: DATABASE_URL is using SQLite (%s) in non-DEBUG mode! "
+                "Data will be lost on ephemeral filesystems (e.g. Render free tier). "
+                "Set a persistent PostgreSQL DATABASE_URL in production.",
+                self.DATABASE_URL,
             )
 
 

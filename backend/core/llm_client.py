@@ -23,17 +23,19 @@ class LLMProvider(str, Enum):
     COHERE = "cohere"
     OLLAMA = "ollama"
     OPENROUTER = "openrouter"
+    XAI = "xai"
 
 
 # Default models per provider
 PROVIDER_DEFAULTS = {
     LLMProvider.OPENAI: "gpt-4o-mini",
-    LLMProvider.ANTHROPIC: "claude-3-haiku-20240307",
+    LLMProvider.ANTHROPIC: "claude-sonnet-4-5",
     LLMProvider.GROQ: "llama-3.3-70b-versatile",
-    LLMProvider.GEMINI: "gemini-1.5-flash",
+    LLMProvider.GEMINI: "gemini-2.5-flash",
     LLMProvider.COHERE: "command-r",
     LLMProvider.OLLAMA: "llama3.2",
-    LLMProvider.OPENROUTER: "meta-llama/llama-3.1-8b-instruct:free",
+    LLMProvider.OPENROUTER: "meta-llama/llama-3.3-70b-instruct:free",
+    LLMProvider.XAI: "grok-3-mini",
 }
 
 # Available models per provider (for UI display)
@@ -47,7 +49,7 @@ PROVIDER_MODELS = {
     LLMProvider.ANTHROPIC: [
         {"id": "claude-opus-4-5", "name": "Claude Opus 4.5 (Best)", "context": "200k"},
         {"id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5 (Balanced)", "context": "200k"},
-        {"id": "claude-3-haiku-20240307", "name": "Claude 3 Haiku (Fast)", "context": "200k"},
+        {"id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5 (Fast)", "context": "200k"},
     ],
     LLMProvider.GROQ: [
         {"id": "llama-3.3-70b-versatile", "name": "Llama 3.3 70B (Best)", "context": "128k"},
@@ -56,9 +58,9 @@ PROVIDER_MODELS = {
         {"id": "qwen/qwen3-32b", "name": "Qwen3 32B", "context": "128k"},
     ],
     LLMProvider.GEMINI: [
-        {"id": "gemini-1.5-pro", "name": "Gemini 1.5 Pro (Best)", "context": "1M"},
-        {"id": "gemini-1.5-flash", "name": "Gemini 1.5 Flash (Fast)", "context": "1M"},
-        {"id": "gemini-1.0-pro", "name": "Gemini 1.0 Pro", "context": "32k"},
+        {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro (Best)", "context": "1M"},
+        {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash (Fast)", "context": "1M"},
+        {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "context": "1M"},
     ],
     LLMProvider.COHERE: [
         {"id": "command-r-plus", "name": "Command R+ (Best)", "context": "128k"},
@@ -67,10 +69,13 @@ PROVIDER_MODELS = {
     ],
     LLMProvider.OLLAMA: [],  # Populated dynamically
     LLMProvider.OPENROUTER: [
-        {"id": "meta-llama/llama-3.1-8b-instruct:free", "name": "Llama 3.1 8B (Free)", "context": "128k"},
-        {"id": "mistralai/mistral-7b-instruct:free", "name": "Mistral 7B (Free)", "context": "32k"},
-        {"id": "google/gemma-2-9b-it:free", "name": "Gemma 2 9B (Free)", "context": "8k"},
-        {"id": "microsoft/phi-3-mini-128k-instruct:free", "name": "Phi-3 Mini (Free)", "context": "128k"},
+        {"id": "meta-llama/llama-3.3-70b-instruct:free", "name": "Llama 3.3 70B (Free)", "context": "128k"},
+        {"id": "google/gemma-3-27b-it:free", "name": "Gemma 3 27B (Free)", "context": "128k"},
+        {"id": "mistralai/mistral-small-3.1-24b-instruct:free", "name": "Mistral Small 3.1 (Free)", "context": "128k"},
+    ],
+    LLMProvider.XAI: [
+        {"id": "grok-3", "name": "Grok 3 (Best)", "context": "131k"},
+        {"id": "grok-3-mini", "name": "Grok 3 Mini (Fast)", "context": "131k"},
     ],
 }
 
@@ -88,6 +93,8 @@ class LLMClient:
         max_tokens: int = 2048,
         user_id: Optional[str] = None,
     ):
+        if provider == "grok":
+            provider = "xai"
         self.provider = LLMProvider(provider)
         self.api_key = api_key
         self.model = model or PROVIDER_DEFAULTS.get(self.provider, "llama3.2")
@@ -104,6 +111,7 @@ class LLMClient:
             LLMProvider.COHERE: "https://api.cohere.ai/v1",
             LLMProvider.OLLAMA: base_url or "http://localhost:11434",
             LLMProvider.OPENROUTER: "https://openrouter.ai/api/v1",
+            LLMProvider.XAI: "https://api.x.ai/v1",
         }
 
         if base_url and self.provider == LLMProvider.OLLAMA:
@@ -227,13 +235,16 @@ class LLMClient:
             LLMProvider.COHERE: self._cohere_complete,
             LLMProvider.OLLAMA: self._ollama_complete,
             LLMProvider.OPENROUTER: self._openai_complete,
+            LLMProvider.XAI: self._openai_complete,
         }
         handler = dispatcher.get(self.provider)
         if not handler:
             raise ValueError(f"Unsupported provider: {self.provider}")
 
+        import time
+        deadline = time.monotonic() + 20.0
         last_exc = None
-        for attempt in range(5):
+        for attempt in range(4):
             try:
                 content, usage = await handler(prompt, system, json_mode)
                 # Enrich usage with cost/energy but do NOT log here — caller handles logging
@@ -250,16 +261,28 @@ class LLMClient:
                     elif status == 403:
                         raise ValueError(f"LLM access forbidden (403): Check API key permissions for {self.provider.value}")
                     elif status == 404:
-                        raise ValueError(f"LLM model not found (404): Model '{self.model}' may not exist for {self.provider.value}")
+                        available = [m["id"] for m in PROVIDER_MODELS.get(self.provider, [])]
+                        avail_str = f" Available models: {', '.join(available)}" if available else ""
+                        raise ValueError(f"LLM model not found (404): Model '{self.model}' may not exist for {self.provider.value}.{avail_str}")
                     elif status == 422:
                         raise ValueError(f"LLM request invalid (422): {e.response.text[:200]}")
                     raise ValueError(f"LLM request failed with HTTP {status}: {e.response.text[:200]}")
-                wait = min(2 ** attempt * 2, 30)
-                await asyncio.sleep(wait)
-            except Exception as e:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or attempt == 3:
+                    break
+                retry_after = e.response.headers.get("Retry-After")
+                try:
+                    wait = float(retry_after) if retry_after else min(2 ** attempt * 1.5, 8.0)
+                except ValueError:
+                    wait = min(2 ** attempt * 1.5, 8.0)
+                await asyncio.sleep(min(wait, remaining))
+            except (httpx.TimeoutException, httpx.ConnectError) as e:
                 last_exc = e
-                wait = min(2 ** attempt * 2, 30)
-                await asyncio.sleep(wait)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or attempt == 3:
+                    break
+                wait = min(2 ** attempt * 1.5, 8.0)
+                await asyncio.sleep(min(wait, remaining))
 
         if last_exc:
             if isinstance(last_exc, httpx.HTTPStatusError):
@@ -307,6 +330,7 @@ class LLMClient:
             LLMProvider.COHERE: self._cohere_stream,
             LLMProvider.OLLAMA: self._ollama_stream,
             LLMProvider.OPENROUTER: self._openai_stream,
+            LLMProvider.XAI: self._openai_stream,
         }
         handler = dispatcher.get(self.provider)
         if not handler:
@@ -713,6 +737,7 @@ class LLMClient:
                 LLMProvider.COHERE: self._cohere_complete,
                 LLMProvider.OLLAMA: self._ollama_complete,
                 LLMProvider.OPENROUTER: self._openai_complete,
+                LLMProvider.XAI: self._openai_complete,
             }.get(self.provider)
             if not handler:
                 return {"success": False, "error": f"Unsupported provider: {self.provider}"}
@@ -760,12 +785,17 @@ def build_llm_client_for_user(user, provider: Optional[str] = None, model: Optio
     from core.security import decrypt_api_key
 
     selected_provider = provider or user.preferred_provider or "ollama"
+    if selected_provider == "grok":
+        selected_provider = "xai"
     selected_model = model or user.preferred_model
 
     # Decrypt the API key for the selected provider
     api_key = None
+    decrypt_failed = False
     if user.llm_api_keys and selected_provider in user.llm_api_keys:
         api_key = decrypt_api_key(user.llm_api_keys[selected_provider])
+        if not api_key:
+            decrypt_failed = True
 
     # If no user key, fall back to environment variable
     if not api_key:
@@ -775,10 +805,17 @@ def build_llm_client_for_user(user, provider: Optional[str] = None, model: Optio
             "anthropic": "ANTHROPIC_API_KEY",
             "gemini": "GEMINI_API_KEY",
             "cohere": "COHERE_API_KEY",
+            "openrouter": "OPENROUTER_API_KEY",
+            "xai": "XAI_API_KEY",
         }
         env_var = env_key_map.get(selected_provider)
         if env_var:
             api_key = os.environ.get(env_var, "")
+
+    if decrypt_failed and not api_key:
+        raise ValueError(
+            "Saved key could not be decrypted, please re-enter your API key in Settings."
+        )
 
     # If still no key and provider is ollama (no API needed) but Ollama unreachable,
     # auto-switch to groq if GROQ_API_KEY is available

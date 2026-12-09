@@ -79,10 +79,12 @@ def get_encryption() -> APIKeyEncryption:
 
 
 def encrypt_api_key(api_key: str) -> str:
-    """Encrypt an API key (convenience function)"""
-    return get_encryption().encrypt(api_key)
+    """Encrypt an API key (delegates to core.security for a single unified implementation)."""
+    from core.security import encrypt_api_key as _encrypt
+    return _encrypt(api_key)
 
 
 def decrypt_api_key(encrypted_key: str) -> str:
-    """Decrypt an API key (convenience function)"""
-    return get_encryption().decrypt(encrypted_key)
+    """Decrypt an API key (delegates to core.security for a single unified implementation)."""
+    from core.security import decrypt_api_key as _decrypt
+    return _decrypt(encrypted_key)

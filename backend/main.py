@@ -103,10 +103,11 @@ async def health_check():
 
 @app.get("/api/debug/cors", tags=["Debug"])
 async def debug_cors():
-    import os
+    if not settings.DEBUG:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Not found")
     return {
         "allowed_origins": settings.ALLOWED_ORIGINS,
-        "env_origins": os.environ.get("ALLOWED_ORIGINS", "NOT SET"),
     }
 
 if __name__ == "__main__":

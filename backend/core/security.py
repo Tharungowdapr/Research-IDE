@@ -4,6 +4,7 @@ Security utilities: password hashing, JWT creation/verification
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import logging
 import bcrypt
 from jose import JWTError, jwt
 from fastapi import HTTPException, status, Depends
@@ -129,5 +130,9 @@ def decrypt_api_key(encrypted_key: str) -> str:
     except ImportError:
         import base64
         return base64.b64decode(encrypted_key.encode()).decode()
-    except Exception:
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to decrypt stored API key (%s); key may have been encrypted with a different ENCRYPTION_KEY.",
+            type(e).__name__,
+        )
         return ""

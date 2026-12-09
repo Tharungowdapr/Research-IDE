@@ -188,6 +188,14 @@ async def list_providers():
                 "get_key_url": "https://openrouter.ai/keys",
                 "models": PROVIDER_MODELS[LLMProvider.OPENROUTER],
             },
+            {
+                "id": "xai",
+                "name": "xAI (Grok)",
+                "description": "Grok 3 & Grok 3 Mini via xAI API",
+                "requires_key": True,
+                "get_key_url": "https://console.x.ai",
+                "models": PROVIDER_MODELS[LLMProvider.XAI],
+            },
         ]
     }
 

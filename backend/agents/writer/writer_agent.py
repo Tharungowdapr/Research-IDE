@@ -104,10 +104,26 @@ async def run_report_generation(
     try:
         raw = await llm.complete(prompt, system=WRITER_SYSTEM, json_mode=True)
         result = _parse_json(raw)
-        if "sections" in result:
+        if isinstance(result, dict):
+            if "sections" not in result or not isinstance(result.get("sections"), list):
+                sections = []
+                for k, v in result.items():
+                    if k not in ("title", "abstract", "keywords", "references") and v:
+                        sections.append({
+                            "heading": k.replace("_", " ").title(),
+                            "content": v if isinstance(v, str) else json.dumps(v, indent=2),
+                        })
+                if not sections:
+                    sections = [{"heading": "Research Report", "content": result.get("abstract") or json.dumps(result, indent=2)}]
+                result = {
+                    "title": result.get("title", idea.get("title", "Research Report")),
+                    "abstract": result.get("abstract", ""),
+                    "sections": sections,
+                    "references": result.get("references", []),
+                }
             result = _postprocess_citations(result, papers)
             return result
-        raise ValueError("Report generation failed: LLM response missing required sections")
+        raise ValueError("Report generation failed: LLM response was not a valid report object")
     except Exception as e:
         raise ValueError(f"Report generation failed: {e}") from e
 

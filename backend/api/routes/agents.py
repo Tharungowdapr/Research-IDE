@@ -493,6 +493,47 @@ async def generate_report(
     return {"project_id": project.id, "report": report}
 
 
+@router.post("/generate-report/stream")
+async def generate_report_stream(
+    body: AgentRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Stream research paper/report generation via SSE."""
+    project, papers_data, intent = _load_project_context(body.project_id, current_user.id, db)
+    selected = _get_output(db, project.id, "selected_idea")
+    plan = _get_output(db, project.id, "plan")
+    gaps = _get_output(db, project.id, "gaps")
+    if not selected:
+        raise HTTPException(status_code=400, detail="Select an idea first")
+
+    llm = build_llm_client_for_user(current_user)
+
+    async def event_gen():
+        yield f"data: {json.dumps({'type': 'status', 'message': 'Generating research report sections...'})}\n\n"
+        try:
+            report = await run_report_generation(
+                selected.get("idea", {}),
+                papers_data.get("papers", []),
+                gaps.get("gaps", []) if gaps else [],
+                plan or {},
+                intent,
+                llm,
+            )
+            _save_output(db, project.id, "report", report)
+            project.status = "done"
+            db.commit()
+            yield f"data: {json.dumps({'type': 'done', 'report': report})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _get_project(project_id: str, user_id: str, db: Session) -> Project:

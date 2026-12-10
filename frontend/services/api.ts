@@ -289,6 +289,36 @@ export const agentsAPI = {
   generateReport: (projectId: string) =>
     api.post('/agents/generate-report', { project_id: projectId }).then((r) => r.data),
 
+  generateReportStream: (
+    projectId: string,
+    onStatus: (msg: string) => void,
+    onDone: (report: any) => void,
+    onError: (err: string) => void
+  ) => {
+    const token = getAccessToken();
+    fetchEventSource(`${API_URL}/api/agents/generate-report/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ project_id: projectId }),
+      onmessage(ev) {
+        if (!ev.data) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'status') onStatus(msg.message);
+          else if (msg.type === 'done') onDone(msg.report);
+          else if (msg.type === 'error') onError(msg.message);
+        } catch {}
+      },
+      onerror(err) {
+        onError(err?.message || 'Stream connection error');
+        throw err;
+      },
+    });
+  },
+
   uploadResults: (projectId: string, metrics: Record<string, any>) =>
     api.post('/agents/upload-results', { project_id: projectId, metrics }).then((r) => r.data),
 

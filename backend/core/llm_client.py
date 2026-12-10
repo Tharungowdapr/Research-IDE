@@ -244,9 +244,10 @@ class LLMClient:
         import time
         deadline = time.monotonic() + 20.0
         last_exc = None
+        use_json_mode = json_mode
         for attempt in range(4):
             try:
-                content, usage = await handler(prompt, system, json_mode)
+                content, usage = await handler(prompt, system, use_json_mode)
                 # Enrich usage with cost/energy but do NOT log here — caller handles logging
                 if self.user_id:
                     usage["energy_wh"] = self._calculate_energy(usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
@@ -254,6 +255,11 @@ class LLMClient:
                 return content, usage
             except httpx.HTTPStatusError as e:
                 last_exc = e
+                if e.response.status_code == 400 and use_json_mode and (
+                    "json_validate_failed" in e.response.text or "response_format" in e.response.text
+                ):
+                    use_json_mode = False
+                    continue
                 if not self._should_retry(e):
                     status = e.response.status_code
                     if status == 401:

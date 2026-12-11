@@ -102,8 +102,43 @@ async def run_report_generation(
     )
 
     try:
+        llm.max_tokens = max(getattr(llm, "max_tokens", 2048), 6000)
         raw = await llm.complete(prompt, system=WRITER_SYSTEM, json_mode=True)
         result = _parse_json(raw)
+        if not isinstance(result, dict) or (not result.get("sections") and not result.get("abstract")):
+            # Fallback: generate in plain Markdown and convert headings to sections
+            md_prompt = (
+                f"Write a comprehensive, publication-ready IEEE-style research paper for '{idea.get('title', 'Research Project')}' "
+                f"in {domain}. Include Abstract, 1. Introduction, 2. Related Work, 3. Methodology, "
+                f"4. Experimental Setup & Results, 5. Discussion, and 6. Conclusion, citing papers as [1], [2], etc.\n\n"
+                f"Idea: {idea.get('description', '')}\nApproach: {idea.get('approach', '')}\n"
+                f"Plan: {plan.get('overview', '')}\nRelated Papers:\n{related}"
+            )
+            md_raw = await llm.complete(md_prompt, system="You are an expert academic researcher. Write detailed, rigorous prose.", json_mode=False)
+            sections = []
+            current_heading = "Introduction"
+            current_lines = []
+            abstract_text = ""
+            for line in md_raw.splitlines():
+                if line.startswith("#"):
+                    if current_lines:
+                        body = "\n".join(current_lines).strip()
+                        if "abstract" in current_heading.lower() and not abstract_text:
+                            abstract_text = body
+                        else:
+                            sections.append({"heading": current_heading, "content": body})
+                        current_lines = []
+                    current_heading = line.lstrip("#").strip()
+                else:
+                    current_lines.append(line)
+            if current_lines:
+                sections.append({"heading": current_heading, "content": "\n".join(current_lines).strip()})
+            result = {
+                "title": idea.get("title", "Research Report"),
+                "abstract": abstract_text or (sections[0]["content"][:500] if sections else ""),
+                "sections": sections or [{"heading": "Research Report", "content": md_raw}],
+                "references": [],
+            }
         if isinstance(result, dict):
             if "sections" not in result or not isinstance(result.get("sections"), list):
                 sections = []

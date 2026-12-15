@@ -534,6 +534,100 @@ async def generate_report_stream(
     )
 
 
+class RegenerateSectionRequest(BaseModel):
+    project_id: str
+    heading: str
+    instructions: Optional[str] = None
+
+
+@router.post("/regenerate-section")
+async def regenerate_report_section(
+    body: RegenerateSectionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Regenerate a single section of the research report."""
+    project = _get_project(body.project_id, current_user.id, db)
+    report = _get_output(db, project.id, "report")
+    if not report or not isinstance(report.get("sections"), list):
+        raise HTTPException(status_code=400, detail="Generate the report first")
+
+    llm = build_llm_client_for_user(current_user)
+    target_idx = next(
+        (i for i, s in enumerate(report["sections"]) if s.get("heading", "").lower() == body.heading.lower()),
+        None,
+    )
+    if target_idx is None:
+        raise HTTPException(status_code=404, detail=f"Section '{body.heading}' not found")
+
+    current_content = report["sections"][target_idx].get("content", "")
+    prompt = (
+        f"Rewrite and improve the '{body.heading}' section of the research paper titled '{report.get('title', project.title)}'.\n"
+        f"Abstract: {report.get('abstract', '')}\n"
+        f"Current Section Content:\n{current_content}\n\n"
+        f"User Instructions: {body.instructions or 'Make it more rigorous, detailed, and publication-ready.'}\n\n"
+        "Return only the updated section prose (no heading prefix)."
+    )
+    updated_content = await llm.complete(
+        prompt,
+        system="You are an expert academic researcher. Write rigorous, publication-ready prose.",
+        json_mode=False,
+    )
+    report["sections"][target_idx]["content"] = updated_content.strip()
+    _save_output(db, project.id, "report", report)
+    return {"report": report, "updated_heading": body.heading}
+
+
+@router.get("/{project_id}/download/latex")
+async def download_latex(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export the generated research report as an Overleaf-ready IEEE LaTeX (.tex) file."""
+    from fastapi.responses import Response
+    project = _get_project(project_id, current_user.id, db)
+    report = _get_output(db, project.id, "report")
+    if not report:
+        raise HTTPException(status_code=400, detail="Generate the report first")
+
+    title = report.get("title", project.title or "Research Report")
+    abstract = report.get("abstract", "")
+    lines = [
+        r"\documentclass[conference]{IEEEtran}",
+        r"\usepackage{cite}",
+        r"\usepackage{amsmath,amssymb,amsfonts}",
+        r"\usepackage{graphicx}",
+        r"\begin{document}",
+        rf"\title{{{title}}}",
+        r"\maketitle",
+        r"\begin{abstract}",
+        abstract,
+        r"\end{abstract}",
+        "",
+    ]
+    for sec in report.get("sections", []):
+        lines.append(rf"\section{{{sec.get('heading', 'Section')}}}")
+        lines.append(sec.get("content", ""))
+        lines.append("")
+
+    refs = report.get("references", [])
+    if refs:
+        lines.append(r"\begin{thebibliography}{99}")
+        for i, ref in enumerate(refs, 1):
+            text = ref.get("citation") or ref.get("title") or str(ref)
+            lines.append(rf"\bibitem{{ref{i}}} {text}")
+        lines.append(r"\end{thebibliography}")
+
+    lines.append(r"\end{document}")
+    tex_content = "\n".join(lines)
+    return Response(
+        content=tex_content,
+        media_type="application/x-tex",
+        headers={"Content-Disposition": f'attachment; filename="{project_id}_paper.tex"'},
+    )
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _get_project(project_id: str, user_id: str, db: Session) -> Project:
@@ -958,3 +1052,138 @@ async def save_report(
     _get_project(body.project_id, current_user.id, db)
     _save_output(db, body.project_id, "report", body.report)
     return {"status": "ok"}
+
+
+@router.post("/stream/{stage}")
+async def stream_agent_stage(
+    stage: str,
+    body: AgentRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Unified SSE streaming endpoint for all agent stages."""
+    stage_handlers = {
+        "gaps": analyze_gaps,
+        "ideas": generate_ideas,
+        "objectives": generate_objectives,
+        "data-plan": generate_data_plan,
+        "experiments": generate_experiments,
+        "analysis": generate_analysis,
+        "review": generate_review,
+        "report": generate_report,
+        "guide": generate_guide,
+        "presentation": generate_presentation,
+    }
+    handler = stage_handlers.get(stage)
+    if not handler:
+        raise HTTPException(status_code=404, detail=f"Unknown stage: {stage}")
+
+    async def event_gen():
+        yield f"data: {json.dumps({'type': 'status', 'stage': stage, 'message': f'Running {stage}...'})}\n\n"
+        try:
+            result = await handler(body=body, current_user=current_user, db=db)
+            yield f"data: {json.dumps({'type': 'done', 'stage': stage, 'data': result})}\n\n"
+        except HTTPException as he:
+            yield f"data: {json.dumps({'type': 'error', 'stage': stage, 'message': he.detail})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'stage': stage, 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+class RegenerateSectionRequest(BaseModel):
+    project_id: str
+    heading: str
+    instructions: Optional[str] = None
+
+
+@router.post("/regenerate-section")
+async def regenerate_report_section(
+    body: RegenerateSectionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Regenerate a single section of the research report."""
+    project = _get_project(body.project_id, current_user.id, db)
+    report = _get_output(db, project.id, "report")
+    if not report or not isinstance(report.get("sections"), list):
+        raise HTTPException(status_code=400, detail="Generate the report first")
+
+    llm = build_llm_client_for_user(current_user)
+    target_idx = next(
+        (i for i, s in enumerate(report["sections"]) if s.get("heading", "").lower() == body.heading.lower()),
+        None,
+    )
+    if target_idx is None:
+        raise HTTPException(status_code=404, detail=f"Section '{body.heading}' not found")
+
+    current_content = report["sections"][target_idx].get("content", "")
+    prompt = (
+        f"Rewrite and improve the '{body.heading}' section of the research paper titled '{report.get('title', project.title)}'.\n"
+        f"Abstract: {report.get('abstract', '')}\n"
+        f"Current Section Content:\n{current_content}\n\n"
+        f"User Instructions: {body.instructions or 'Make it more rigorous, detailed, and publication-ready.'}\n\n"
+        "Return only the updated section prose (no heading prefix)."
+    )
+    updated_content = await llm.complete(
+        prompt,
+        system="You are an expert academic researcher. Write rigorous, publication-ready prose.",
+        json_mode=False,
+    )
+    report["sections"][target_idx]["content"] = updated_content.strip()
+    _save_output(db, project.id, "report", report)
+    return {"report": report, "updated_heading": body.heading}
+
+
+@router.get("/{project_id}/download/latex")
+async def download_latex(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export the generated research report as an Overleaf-ready IEEE LaTeX (.tex) file."""
+    from fastapi.responses import Response
+    project = _get_project(project_id, current_user.id, db)
+    report = _get_output(db, project.id, "report")
+    if not report:
+        raise HTTPException(status_code=400, detail="Generate the report first")
+
+    title = report.get("title", project.title or "Research Report")
+    abstract = report.get("abstract", "")
+    lines = [
+        r"\documentclass[conference]{IEEEtran}",
+        r"\usepackage{cite}",
+        r"\usepackage{amsmath,amssymb,amsfonts}",
+        r"\usepackage{graphicx}",
+        r"\begin{document}",
+        rf"\title{{{title}}}",
+        r"\maketitle",
+        r"\begin{abstract}",
+        abstract,
+        r"\end{abstract}",
+        "",
+    ]
+    for sec in report.get("sections", []):
+        lines.append(rf"\section{{{sec.get('heading', 'Section')}}}")
+        lines.append(sec.get("content", ""))
+        lines.append("")
+
+    refs = report.get("references", [])
+    if refs:
+        lines.append(r"\begin{thebibliography}{99}")
+        for i, ref in enumerate(refs, 1):
+            text = ref.get("citation") or ref.get("title") or str(ref)
+            lines.append(rf"\bibitem{{ref{i}}} {text}")
+        lines.append(r"\end{thebibliography}")
+
+    lines.append(r"\end{document}")
+    tex_content = "\n".join(lines)
+    return Response(
+        content=tex_content,
+        media_type="application/x-tex",
+        headers={"Content-Disposition": f'attachment; filename="{project_id}_paper.tex"'},
+    )

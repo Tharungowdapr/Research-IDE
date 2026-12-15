@@ -102,63 +102,52 @@ async def run_report_generation(
     )
 
     try:
-        llm.max_tokens = 3500
-        raw = await llm.complete(prompt, system=WRITER_SYSTEM, json_mode=True)
-        result = _parse_json(raw)
-        if not isinstance(result, dict) or (not result.get("sections") and not result.get("abstract")):
-            # Fallback: generate in plain Markdown and convert headings to sections
-            md_prompt = (
-                f"Write a comprehensive, publication-ready IEEE-style research paper for '{idea.get('title', 'Research Project')}' "
-                f"in {domain}. Include Abstract, 1. Introduction, 2. Related Work, 3. Methodology, "
-                f"4. Experimental Setup & Results, 5. Discussion, and 6. Conclusion, citing papers as [1], [2], etc.\n\n"
-                f"Idea: {idea.get('description', '')}\nApproach: {idea.get('approach', '')}\n"
-                f"Plan: {plan.get('overview', '')}\nRelated Papers:\n{related}"
+        llm.max_tokens = 1500
+        title = idea.get("title", "Research Project")
+        base_ctx = (
+            f"Paper Title: {title}\n"
+            f"Domain: {domain}\n"
+            f"Idea: {idea.get('description', '')[:800]}\n"
+            f"Approach: {idea.get('approach', '')[:600]}\n"
+            f"Novelty: {idea.get('novelty', '')[:400]}\n"
+            f"Gaps: {', '.join(gap_titles) or 'identified gaps'}\n"
+            f"Plan: {plan.get('overview', '')[:600]}\n"
+        )
+
+        # 1. Abstract
+        abstract = await llm.complete(
+            f"{base_ctx}\nWrite a rigorous 200-word academic Abstract for this IEEE paper. Return only the abstract text.",
+            system="You are an expert academic researcher. Write concise, publication-ready prose.",
+            json_mode=False,
+        )
+
+        # 2. Multi-part section generation (keeps each call well under 8000 TPM while producing 4+ pages)
+        section_specs = [
+            ("1. Introduction", "Write a detailed Introduction (500-700 words) covering motivation, problem statement, research gaps, and key contributions. Cite relevant papers as [1], [2], etc.\n\nRelated Papers:\n" + related[:1800]),
+            ("2. Related Work", "Write a comprehensive Related Work section (500-700 words) comparing prior approaches, their limitations, and how this work differs. Cite papers as [1], [2], etc.\n\nRelated Papers:\n" + related[:2500]),
+            ("3. Methodology", "Write a thorough Methodology section (600-800 words) detailing system architecture, algorithms, mathematical/technical formulation, and workflow."),
+            ("4. Experimental Setup & Results", "Write a detailed Experimental Setup & Evaluation section (500-700 words) covering datasets, baselines, evaluation metrics, ablation studies, and expected/observed results."),
+            ("5. Discussion & Limitations", "Write a critical Discussion & Limitations section (400-500 words) analyzing trade-offs, failure modes, threats to validity, and practical implications."),
+            ("6. Conclusion & Future Work", "Write a strong Conclusion & Future Work section (300-400 words) summarizing contributions and concrete next steps."),
+        ]
+
+        sections = []
+        for heading, instruction in section_specs:
+            content = await llm.complete(
+                f"{base_ctx}\nSection: {heading}\n{instruction}\n\nReturn only the section prose (no heading).",
+                system="You are an expert IEEE researcher. Write detailed, rigorous academic prose.",
+                json_mode=False,
             )
-            md_raw = await llm.complete(md_prompt, system="You are an expert academic researcher. Write detailed, rigorous prose.", json_mode=False)
-            sections = []
-            current_heading = "Introduction"
-            current_lines = []
-            abstract_text = ""
-            for line in md_raw.splitlines():
-                if line.startswith("#"):
-                    if current_lines:
-                        body = "\n".join(current_lines).strip()
-                        if "abstract" in current_heading.lower() and not abstract_text:
-                            abstract_text = body
-                        else:
-                            sections.append({"heading": current_heading, "content": body})
-                        current_lines = []
-                    current_heading = line.lstrip("#").strip()
-                else:
-                    current_lines.append(line)
-            if current_lines:
-                sections.append({"heading": current_heading, "content": "\n".join(current_lines).strip()})
-            result = {
-                "title": idea.get("title", "Research Report"),
-                "abstract": abstract_text or (sections[0]["content"][:500] if sections else ""),
-                "sections": sections or [{"heading": "Research Report", "content": md_raw}],
-                "references": [],
-            }
-        if isinstance(result, dict):
-            if "sections" not in result or not isinstance(result.get("sections"), list):
-                sections = []
-                for k, v in result.items():
-                    if k not in ("title", "abstract", "keywords", "references") and v:
-                        sections.append({
-                            "heading": k.replace("_", " ").title(),
-                            "content": v if isinstance(v, str) else json.dumps(v, indent=2),
-                        })
-                if not sections:
-                    sections = [{"heading": "Research Report", "content": result.get("abstract") or json.dumps(result, indent=2)}]
-                result = {
-                    "title": result.get("title", idea.get("title", "Research Report")),
-                    "abstract": result.get("abstract", ""),
-                    "sections": sections,
-                    "references": result.get("references", []),
-                }
-            result = _postprocess_citations(result, papers)
-            return result
-        raise ValueError("Report generation failed: LLM response was not a valid report object")
+            sections.append({"heading": heading, "content": content.strip()})
+
+        result = {
+            "title": title,
+            "abstract": abstract.strip(),
+            "sections": sections,
+            "references": [],
+        }
+        result = _postprocess_citations(result, papers)
+        return result
     except Exception as e:
         raise ValueError(f"Report generation failed: {e}") from e
 

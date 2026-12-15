@@ -5,12 +5,12 @@
 :root {
   --bg-primary: #0B1120;
   --bg-secondary: #111827;
-  --bg-card: #1F2937;
-  --bg-hover: #374151;
+  --bg-card: #141C2B;
+  --bg-hover: #1E293B;
   --bg-surface: #0F172A;
-  --bg-elevated: #1E293B;
-  --border: #1E3A5F;
-  --border-light: #334155;
+  --bg-elevated: #192234;
+  --border: #263142;
+  --border-light: #37455B;
   --text-primary: #F8FAFC;
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
@@ -77,11 +77,8 @@ h1, h2, h3, h4, h5, h6 {
 
   .btn-primary {
     @apply inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white
-      hover:bg-emerald-500 active:bg-emerald-700 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
-      shadow-lg shadow-emerald-600/20 cursor-pointer;
-  }
-  .btn-primary:hover {
-    @apply shadow-emerald-600/30;
+      hover:bg-emerald-500 active:bg-emerald-700 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed
+      shadow-sm cursor-pointer;
   }
 
   .btn-secondary {

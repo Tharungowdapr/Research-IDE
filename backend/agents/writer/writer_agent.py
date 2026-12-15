@@ -87,7 +87,7 @@ async def run_report_generation(
 ) -> Dict:
     """Generate an IEEE-format research paper."""
     domain = ", ".join(intent.get("domain", ["AI/ML"]))
-    related = _format_papers_for_prompt(papers[:15])
+    related = _format_papers_for_prompt(papers[:10])[:3000]
     gap_titles = [g.get("title", "") for g in gaps[:3]]
 
     prompt = WRITER_PROMPT.format(
@@ -102,7 +102,7 @@ async def run_report_generation(
     )
 
     try:
-        llm.max_tokens = max(getattr(llm, "max_tokens", 2048), 6000)
+        llm.max_tokens = 3500
         raw = await llm.complete(prompt, system=WRITER_SYSTEM, json_mode=True)
         result = _parse_json(raw)
         if not isinstance(result, dict) or (not result.get("sections") and not result.get("abstract")):

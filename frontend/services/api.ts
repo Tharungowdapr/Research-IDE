@@ -355,6 +355,11 @@ export const agentsAPI = {
 
   saveReport: (projectId: string, report: Record<string, any>) =>
     api.post('/agents/save-report', { project_id: projectId, report }).then((r) => r.data),
+
+  regenerateSection: (projectId: string, heading: string, instructions?: string) =>
+    api.post('/agents/regenerate-section', { project_id: projectId, heading, instructions }).then((r) => r.data),
+
+  downloadLatexUrl: (projectId: string) => `${API_URL}/api/agents/${projectId}/download/latex`,
 };
 
 // ── LLM Config ───────────────────────────────────────────────────────────────

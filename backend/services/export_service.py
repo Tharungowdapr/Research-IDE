@@ -189,6 +189,20 @@ def _sanitize_pdf(text: str) -> str:
     return text
 
 
+def _latin1_safe(text: str) -> str:
+    """Replace common Unicode punctuation with Latin-1 equivalents for built-in PDF fonts."""
+    if not text:
+        return ""
+    replacements = {
+        "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "--", "\u2015": "--",
+        "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+        "\u2022": "*", "\u2026": "...", "\u00a0": " ", "\u202f": " ",
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, v)
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
 def generate_pdf(report: Dict) -> bytes:
     """Generate a proper IEEE-format two-column PDF with Times New Roman."""
     from fpdf import FPDF
@@ -208,6 +222,31 @@ def generate_pdf(report: Dict) -> bytes:
     pdf = FPDF(orientation='P', unit='mm', format='A4')
     pdf.set_auto_page_break(auto=False)
     pdf.set_margins(MARGIN_L, MARGIN_TOP, MARGIN_R)
+
+    # Sanitize report text for Latin-1 built-in Times font
+    report = {
+        **report,
+        "title": _latin1_safe(report.get("title", "")),
+        "abstract": _latin1_safe(report.get("abstract", "")),
+        "sections": [
+            {
+                **s,
+                "heading": _latin1_safe(s.get("heading", "")),
+                "content": _latin1_safe(s.get("content", "")),
+            }
+            for s in report.get("sections", [])
+        ],
+        "references": [
+            {
+                **r,
+                "citation": _latin1_safe(r.get("citation", "")),
+                "title": _latin1_safe(r.get("title", "")),
+            }
+            if isinstance(r, dict)
+            else _latin1_safe(str(r))
+            for r in report.get("references", [])
+        ],
+    }
 
     # Register Times New Roman TTF — cross-platform
     tnr_font_name = "Times"  # fallback: fpdf2 built-in serif font

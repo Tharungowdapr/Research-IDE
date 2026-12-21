@@ -6,7 +6,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import {
   Brain, BookOpen, Search, Lightbulb, Cpu, BookOpenCheck,
   FileText, ArrowRight, ChevronDown, Menu, X, Github,
-  Star, Users, FileCode2, Sparkles, Layers, Zap,
+  Star, FileCode2, Sparkles, Layers, Zap,
   Target, Database, Code2, FlaskConical, BarChart3, CheckCircle2,
 } from 'lucide-react';
 
@@ -35,9 +35,9 @@ const FEATURES = [
 
 const STATS = [
   { icon: Star, value: '13', label: 'Research Steps' },
-  { icon: Users, value: '1000+', label: 'Active Researchers' },
-  { icon: FileCode2, value: '10K+', label: 'Papers Analyzed' },
+  { icon: BookOpen, value: '4', label: 'Paper Sources' },
   { icon: Layers, value: '7', label: 'LLM Providers' },
+  { icon: FileCode2, value: '3', label: 'Export Formats' },
 ];
 
 function useHydrated() {
@@ -232,6 +232,9 @@ export default function LandingPage() {
               </div>
             ))}
           </div>
+          <p className="text-center text-xs text-[var(--text-muted)] mt-8">
+            These are product facts, not usage numbers. ResearchIDE does not show live usage counters.
+          </p>
         </div>
       </section>
 

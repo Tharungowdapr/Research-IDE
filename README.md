@@ -4,6 +4,8 @@
 
 **AI-Powered Research Assistant** — From research question to paper, code, and report in 7 guided steps.
 
+> **Scope:** ResearchIDE is an assistant. Every output is a draft and needs expert review. The landing page shows product facts only (steps, sources, providers, export formats). It does not show usage counters or claim accuracy figures.
+
 ---
 
 ## Live Demo
@@ -36,7 +38,7 @@
 - **3-Pass Gap Analysis** — Claim extraction, gap identification, scoring pipeline
 - **Critic-Defender Idea Generation** — Adversarial loop: generate, critique, defend and refine
 - **2-Pass Execution Planning** — Base plan + experiment configs, file structure, baselines
-- **IEEE Paper Generation** — Full research paper with proper citations, DOCX and PDF export
+- **IEEE Paper Generation** — Draft research paper with proper citations, DOCX and PDF export (outputs need expert review)
 - **SSE Real-time Streaming** — Live token streaming for plan and code generation
 - **7 LLM Providers** — OpenAI, Anthropic, Groq, Gemini, Cohere, Ollama, OpenRouter
 - **AES-256 Key Encryption** — API keys encrypted with Fernet before storage
@@ -285,7 +287,7 @@ Research-IDE/
 │   │   ├── code_agent/             # Code scaffold + SSE
 │   │   ├── writer/                 # IEEE paper generation
 │   │   └── literature_review_agent.py
-│   ├── tests/                      # 116 tests (pytest)
+│   ├── tests/                      # pytest suite
 │   └── requirements.txt
 │
 ├── frontend/                       # Next.js 14 frontend
@@ -348,7 +350,9 @@ cd backend
 python -m pytest tests/ -v
 ```
 
-### Test Coverage (116 tests)
+### Test Coverage
+
+Test files and counts can change between commits. Run the command above, or check the CI badge, for the current result.
 
 | Category | Tests | Status |
 |----------|-------|--------|
@@ -366,7 +370,7 @@ python -m pytest tests/ -v
 | Pipeline Integration | 2 | Pass |
 | Scoring Metrics | 4 | Pass |
 | Comprehensive | 42 | Pass |
-| **Total** | **116** | **All pass** |
+| **Total** | **116** | **Last local run; see CI for current status** |
 
 ---
 
@@ -408,4 +412,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full CLI documentation.
 
 ---
 
-**Tharun Gowda A P** (1RV23AI114) — RVCE 2025-26
+**Tharun Gowda P R** (1RV23AI114) — B.E. Artificial Intelligence & Machine Learning, RVCE (2023–2027)

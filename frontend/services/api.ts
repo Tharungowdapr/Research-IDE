@@ -3,6 +3,17 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
+function getAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = localStorage.getItem('research-ide-auth');
+    if (!stored) return null;
+    return JSON.parse(stored)?.state?.accessToken || null;
+  } catch {
+    return null;
+  }
+}
+
 // Create axios instance
 const api: AxiosInstance = axios.create({
   baseURL: `${API_URL}/api`,

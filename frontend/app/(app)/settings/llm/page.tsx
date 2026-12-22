@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Cpu, Key, Check, X, Loader2, Eye, EyeOff, ExternalLink,
   RefreshCw, Trash2, Zap, Globe, DollarSign,
@@ -84,9 +84,14 @@ export default function LLMSettingsPage() {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSaved, setPrefsSaved] = useState(false);
 
-  useEffect(() => { loadData(); }, []);
+  const loadOllamaModels = useCallback(async (url: string) => {
+    try {
+      const data = await llmAPI.getOllamaModels(url);
+      setOllamaModels(data.models || []);
+    } catch { setOllamaModels([]); }
+  }, []);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError('');
     try {
@@ -119,14 +124,9 @@ export default function LLMSettingsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadOllamaModels]);
 
-  const loadOllamaModels = async (url: string) => {
-    try {
-      const data = await llmAPI.getOllamaModels(url);
-      setOllamaModels(data.models || []);
-    } catch { setOllamaModels([]); }
-  };
+  useEffect(() => { void loadData(); }, [loadData]);
 
   const handleSelectProvider = (id: string) => {
     setActiveProvider(id);

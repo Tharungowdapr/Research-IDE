@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Lightbulb, Star, Zap, ArrowRight, Loader2, CheckCircle2,
+  Lightbulb, Star, Zap, Loader2, CheckCircle2,
   Clock, BarChart2, AlertCircle, Sparkles,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';

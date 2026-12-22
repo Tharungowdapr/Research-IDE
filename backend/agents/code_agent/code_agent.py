@@ -3,7 +3,6 @@ Code Generation Agent - generates detailed implementation code
 based on the full research context (idea, plan, project structure, papers).
 """
 
-import json
 import logging
 from typing import Any, AsyncIterator
 
@@ -135,7 +134,6 @@ async def run_code_generation(
         file_structure = code_data.get("file_structure", [])
         if not file_structure and project_structure:
             idea_title = (idea or {}).get("title", "Research Project")
-            idea_desc = (idea or {}).get("description", "")
             idea_approach = (idea or {}).get("approach", "")
             file_structure = [
                 {

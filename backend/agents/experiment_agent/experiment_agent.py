@@ -3,7 +3,6 @@ Experiment Agent
 Designs experiments, hyperparameter configurations, and evaluation protocols.
 """
 
-import json
 from typing import Dict
 from core.llm_client import LLMClient
 from agents.shared.context_builder import format_project_context, parse_json

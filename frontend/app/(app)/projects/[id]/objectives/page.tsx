@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Target, ArrowRight, Loader2, AlertCircle, CheckCircle2,
-  Clock, Lightbulb, TrendingUp,
+  Clock, Lightbulb,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';
 

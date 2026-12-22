@@ -2,9 +2,7 @@
 Zotero Integration Routes
 """
 
-import fastapi
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import Optional

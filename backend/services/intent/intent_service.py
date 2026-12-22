@@ -6,7 +6,6 @@ Parses a free-form research query into structured fields:
 
 import json
 import re
-from typing import Optional
 from core.llm_client import LLMClient
 
 

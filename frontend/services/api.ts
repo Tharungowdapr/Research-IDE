@@ -1,69 +1,73 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const publicAuthPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh']);
+const pendingRefreshes = new Map<string, Promise<string>>();
+type RetryableRequest = InternalAxiosRequestConfig & { authRetried?: boolean };
 
-// Create axios instance
+function getAccessToken(): string {
+  return typeof window === 'undefined' ? '' : useAuthStore.getState().accessToken || '';
+}
+
+function refreshAccessToken(refreshToken: string): Promise<string> {
+  const pending = pendingRefreshes.get(refreshToken);
+  if (pending) return pending;
+
+  const request = axios.post<{ access_token: string }>(`${API_URL}/api/auth/refresh`, {
+    refresh_token: refreshToken,
+  }, { timeout: 15000 }).then(({ data }) => {
+    const state = useAuthStore.getState();
+    if (state.refreshToken !== refreshToken) throw new Error('The active session changed.');
+    state.setAccessToken(data.access_token);
+    return data.access_token;
+  }).finally(() => { pendingRefreshes.delete(refreshToken); });
+
+  pendingRefreshes.set(refreshToken, request);
+  return request;
+}
+
 const api: AxiosInstance = axios.create({
   baseURL: `${API_URL}/api`,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 300000, // 5 minutes for LLM calls with full text enrichment
+  timeout: 300000,
 });
 
-// Request interceptor: attach auth token and let browser set multipart boundary for FormData
 api.interceptors.request.use((config) => {
-  if (config.data instanceof FormData && config.headers) {
-    delete config.headers['Content-Type'];
-  }
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const token = parsed?.state?.accessToken;
-        if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
-        }
-      }
-    } catch {}
-  }
+  if (config.data instanceof FormData) delete config.headers['Content-Type'];
+  const token = getAccessToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
-// Response interceptor: handle 401
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    if (error.response?.status === 401) {
-      // Try to refresh token
-      try {
-        const stored = localStorage.getItem('research-ide-auth');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const refreshToken = parsed?.state?.refreshToken;
-          if (refreshToken) {
-            const resp = await axios.post(`${API_URL}/api/auth/refresh`, {
-              refresh_token: refreshToken,
-            });
-            const newToken = resp.data.access_token;
-            // Update stored token
-            parsed.state.accessToken = newToken;
-            localStorage.setItem('research-ide-auth', JSON.stringify(parsed));
-            // Retry original request
-            error.config.headers.Authorization = `Bearer ${newToken}`;
-            return api.request(error.config);
-          }
-        }
-      } catch {}
-      // Refresh failed — clear auth
-      localStorage.removeItem('research-ide-auth');
-      window.location.href = '/auth/login';
-    }
-    return Promise.reject(error);
-  }
-);
+api.interceptors.response.use(undefined, async (error) => {
+  const config: RetryableRequest | undefined = error.config;
+  if (typeof window === 'undefined' || error.response?.status !== 401 || !config ||
+      config.authRetried || publicAuthPaths.has(config.url || '')) throw error;
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
+  const { refreshToken } = useAuthStore.getState();
+  if (!refreshToken) throw error;
+
+  config.authRetried = true;
+  const currentToken = getAccessToken();
+  if (currentToken && config.headers.Authorization !== `Bearer ${currentToken}`) {
+    return api.request(config);
+  }
+
+  try {
+    config.headers.Authorization = `Bearer ${await refreshAccessToken(refreshToken)}`;
+  } catch (failure) {
+    if (axios.isAxiosError(failure) && [400, 401, 403].includes(failure.response?.status || 0) &&
+        useAuthStore.getState().refreshToken === refreshToken) {
+      useAuthStore.getState().logout();
+      window.location.assign('/auth/login');
+    }
+    throw failure;
+  }
+  return api.request(config);
+});
+
 export const authAPI = {
   register: (data: { email: string; password: string; name: string; skill_level?: string }) =>
     api.post('/auth/register', data).then((r) => r.data),
@@ -120,8 +124,11 @@ export const pipelineAPI = {
     onError: (err: string) => void
   ) => {
     const token = getAccessToken();
+    const controller = new AbortController();
+    let completed = false;
     fetchEventSource(`${API_URL}/api/pipeline/project-analysis/stream`, {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -132,15 +139,19 @@ export const pipelineAPI = {
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'token') onToken(msg.content);
-          else if (msg.type === 'done') onDone({ analysis: msg.analysis, history: msg.history });
-          else if (msg.type === 'error') onError(msg.message);
+          else if (msg.type === 'done') {
+            completed = true;
+            onDone({ analysis: msg.analysis, history: msg.history });
+          } else if (msg.type === 'error') {
+            completed = true;
+            onError(msg.message);
+          }
         } catch {}
       },
-      onerror(err) {
-        onError(err?.message || 'Stream connection error');
-        throw err;
-      },
-    });
+      onclose() { if (!completed) throw new Error('Analysis stream ended before returning a result.'); },
+      onerror(err) { throw err; },
+    }).catch((error) => { if (!controller.signal.aborted) onError(error?.message || 'Stream connection error'); });
+    return () => controller.abort();
   },
 
   refineProjectAnalysis: (projectId: string, feedback: string) =>
@@ -153,11 +164,7 @@ export const pipelineAPI = {
     api.post('/pipeline/retrieve', { project_id: projectId, max_papers: maxPapers }).then((r) => r.data),
 
   runFullPipeline: (projectId: string, onMessage: (data: any) => void, onDone: () => void, onError: (e: any) => void) => {
-    let token = '';
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) token = JSON.parse(stored)?.state?.accessToken || '';
-    } catch {}
+    const token = getAccessToken();
 
     fetchEventSource(`${API_URL}/api/pipeline/run-full`, {
       method: 'POST',
@@ -189,11 +196,7 @@ export const agentsAPI = {
     api.post('/agents/plan', { project_id: projectId }).then((r) => r.data),
 
   createPlanStream: (projectId: string, onMessage: (chunk: string) => void, onDone: () => void, onError: (e: any) => void) => {
-    let token = '';
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) token = JSON.parse(stored)?.state?.accessToken || '';
-    } catch {}
+    const token = getAccessToken();
     
     fetchEventSource(`${API_URL}/api/agents/plan/stream`, {
       method: 'POST',
@@ -223,11 +226,7 @@ export const agentsAPI = {
   },
 
   generateCodeStream: (projectId: string, onMessage: (chunk: string) => void, onDone: () => void, onError: (e: any) => void) => {
-    let token = '';
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) token = JSON.parse(stored)?.state?.accessToken || '';
-    } catch {}
+    const token = getAccessToken();
     
     fetchEventSource(`${API_URL}/api/agents/generate-code/stream`, {
       method: 'POST',
@@ -350,8 +349,8 @@ export const agentsAPI = {
     });
   },
 
-  uploadResults: (projectId: string, metrics: Record<string, any>) =>
-    api.post('/agents/upload-results', { project_id: projectId, metrics }).then((r) => r.data),
+  uploadResults: (projectId: string, metrics: Record<string, string | number>) =>
+    api.post('/agents/upload-results', { project_id: projectId, metrics, replace: true }).then((r) => r.data),
 
   saveReport: (projectId: string, report: Record<string, any>) =>
     api.post('/agents/save-report', { project_id: projectId, report }).then((r) => r.data),
@@ -397,11 +396,7 @@ export const chatAPI = {
 
   sendMessageStream: (projectId: string, question: string, history: any[],
     onMessage: (chunk: string) => void, onDone: () => void, onError: (e: any) => void) => {
-    let token = '';
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) token = JSON.parse(stored)?.state?.accessToken || '';
-    } catch {}
+    const token = getAccessToken();
 
     fetchEventSource(`${API_URL}/api/agents/chat/stream`, {
       method: 'POST',
@@ -427,11 +422,7 @@ export const systemAPI = {
   snapshot: () => api.get('/system/snapshot').then((r) => r.data),
 
   stream: (onData: (data: any) => void, onError?: (e: any) => void): (() => void) => {
-    let token = '';
-    try {
-      const stored = localStorage.getItem('research-ide-auth');
-      if (stored) token = JSON.parse(stored)?.state?.accessToken || '';
-    } catch {}
+    const token = getAccessToken();
 
     const ctrl = new AbortController();
     fetchEventSource(`${API_URL}/api/system/stream`, {
@@ -440,8 +431,9 @@ export const systemAPI = {
       onmessage(ev) {
         try { onData(JSON.parse(ev.data)); } catch {}
       },
-      onerror(err) { if (err?.name === 'AbortError') return; onError?.(err); throw err; },
-    });
+      onclose() { throw new Error('The system metrics connection closed.'); },
+      onerror(err) { throw err; },
+    }).catch((error) => { if (!ctrl.signal.aborted) onError?.(error); });
     return () => ctrl.abort();
   },
 };

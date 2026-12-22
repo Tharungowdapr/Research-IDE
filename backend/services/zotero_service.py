@@ -4,7 +4,7 @@ Import/export papers to/from Zotero library
 """
 
 import httpx
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
 
 
 ZOTERO_API_BASE = "https://api.zotero.org"

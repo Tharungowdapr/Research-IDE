@@ -2,8 +2,7 @@
 Presentation Agent — Generates presentation slide content from research context.
 """
 
-import json
-from typing import Dict, List, Any
+from typing import Dict, List
 from core.llm_client import LLMClient
 from agents.shared.context_builder import format_project_context, parse_json
 
@@ -61,7 +60,6 @@ async def run_presentation_generation(
         idea=idea, gaps=gaps, papers=papers,
         plan=plan, intent=intent,
     )
-    report = guide.get("project_report", {}) if guide else {}
 
     prompt = PRESENTATION_PROMPT.format(
         full_context=full_context or f"Idea: {idea.get('title', 'N/A')}"

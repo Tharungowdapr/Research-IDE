@@ -3,8 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Database, ArrowRight, Loader2, AlertCircle, CheckCircle2,
-  Server, HardDrive, Shield, FileText,
+  Database, ArrowRight, Loader2, AlertCircle,
+  Server, HardDrive, Shield,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';
 

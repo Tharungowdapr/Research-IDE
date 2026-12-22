@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Search, ArrowRight, Loader2, AlertCircle, TrendingUp, Lightbulb, Target,
+  Search, ArrowRight, Loader2, AlertCircle, TrendingUp, Lightbulb,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';
 import { showToast } from '@/components/ErrorToast';
@@ -34,7 +34,6 @@ export default function GapsPage() {
 
   const [gaps, setGaps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
 
@@ -67,7 +66,6 @@ export default function GapsPage() {
   }, [id]);
 
   const handleAnalyzeGaps = async (retry: boolean = false) => {
-    setGenerating(true);
     setError('');
     if (retry) {
       showToast('Retrying gap analysis...', 'info');
@@ -79,7 +77,6 @@ export default function GapsPage() {
       const errorMsg = e.response?.data?.detail || 'Gap analysis failed.';
       setError(errorMsg);
       showToast(errorMsg, 'error');
-      setGenerating(false);
     }
   };
 

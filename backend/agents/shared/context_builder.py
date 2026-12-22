@@ -4,7 +4,6 @@ Every agent should use format_project_context() to include ALL available project
 """
 
 import json
-from typing import Any
 
 
 def format_project_context(

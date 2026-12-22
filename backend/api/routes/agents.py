@@ -6,7 +6,7 @@ import io
 import json as json_lib
 import re
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -510,7 +510,7 @@ async def generate_report_stream(
     llm = build_llm_client_for_user(current_user)
 
     async def event_gen():
-        yield f"data: {json.dumps({'type': 'status', 'message': 'Generating research report sections...'})}\n\n"
+        yield f"data: {json_lib.dumps({'type': 'status', 'message': 'Generating research report sections...'})}\n\n"
         try:
             report = await run_report_generation(
                 selected.get("idea", {}),
@@ -523,9 +523,9 @@ async def generate_report_stream(
             _save_output(db, project.id, "report", report)
             project.status = "done"
             db.commit()
-            yield f"data: {json.dumps({'type': 'done', 'report': report})}\n\n"
+            yield f"data: {json_lib.dumps({'type': 'done', 'report': report})}\n\n"
         except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+            yield f"data: {json_lib.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(
         event_gen(),
@@ -615,7 +615,7 @@ async def download_latex(
     if refs:
         lines.append(r"\begin{thebibliography}{99}")
         for i, ref in enumerate(refs, 1):
-            text = ref.get("citation") or ref.get("title") or str(ref)
+            text = (ref.get("citation") or ref.get("title") or str(ref)) if isinstance(ref, dict) else str(ref)
             lines.append(rf"\bibitem{{ref{i}}} {text}")
         lines.append(r"\end{thebibliography}")
 
@@ -707,7 +707,7 @@ async def literature_review_route(
     db: Session = Depends(get_db),
 ):
     """Generate automated literature review for project papers."""
-    project = _get_project(project_id, current_user.id, db)
+    _get_project(project_id, current_user.id, db)
     papers_data = _get_output(db, project_id, "papers")
     intent = _get_output(db, project_id, "intent")
     
@@ -737,7 +737,7 @@ async def annotated_bibliography_route(
     db: Session = Depends(get_db),
 ):
     """Generate annotated bibliography for project papers."""
-    project = _get_project(project_id, current_user.id, db)
+    _get_project(project_id, current_user.id, db)
     papers_data = _get_output(db, project_id, "papers")
     
     if not papers_data or not papers_data.get("papers"):
@@ -763,7 +763,7 @@ async def get_citation_graph(
     db: Session = Depends(get_db),
 ):
     """Build and return citation graph for the project's papers."""
-    project = _get_project(project_id, current_user.id, db)
+    _get_project(project_id, current_user.id, db)
     papers_data = _get_output(db, project_id, "papers")
     
     if not papers_data or not papers_data.get("papers"):
@@ -1018,6 +1018,7 @@ async def download_pptx(
 class ResultsUploadRequest(BaseModel):
     project_id: str
     metrics: dict  # {"accuracy": 0.95, "f1": 0.93, "inference_time_ms": 42, ...}
+    replace: bool = False
 
 
 @router.post("/upload-results")
@@ -1028,13 +1029,10 @@ async def upload_results(
 ):
     """Upload experimental results metrics for a project."""
     _get_project(body.project_id, current_user.id, db)
-    existing = _get_output(db, body.project_id, "user_results")
-    if existing:
-        merged = {**existing, **body.metrics}
-        _save_output(db, body.project_id, "user_results", merged)
-    else:
-        _save_output(db, body.project_id, "user_results", body.metrics)
-    return {"status": "ok", "metrics": body.metrics}
+    existing = {} if body.replace else (_get_output(db, body.project_id, "user_results") or {})
+    metrics = {**existing, **body.metrics}
+    _save_output(db, body.project_id, "user_results", metrics)
+    return {"status": "ok", "metrics": metrics}
 
 
 class SaveReportRequest(BaseModel):
@@ -1079,111 +1077,17 @@ async def stream_agent_stage(
         raise HTTPException(status_code=404, detail=f"Unknown stage: {stage}")
 
     async def event_gen():
-        yield f"data: {json.dumps({'type': 'status', 'stage': stage, 'message': f'Running {stage}...'})}\n\n"
+        yield f"data: {json_lib.dumps({'type': 'status', 'stage': stage, 'message': f'Running {stage}...'})}\n\n"
         try:
             result = await handler(body=body, current_user=current_user, db=db)
-            yield f"data: {json.dumps({'type': 'done', 'stage': stage, 'data': result})}\n\n"
+            yield f"data: {json_lib.dumps({'type': 'done', 'stage': stage, 'data': result})}\n\n"
         except HTTPException as he:
-            yield f"data: {json.dumps({'type': 'error', 'stage': stage, 'message': he.detail})}\n\n"
+            yield f"data: {json_lib.dumps({'type': 'error', 'stage': stage, 'message': he.detail})}\n\n"
         except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'stage': stage, 'message': str(e)})}\n\n"
+            yield f"data: {json_lib.dumps({'type': 'error', 'stage': stage, 'message': str(e)})}\n\n"
 
     return StreamingResponse(
         event_gen(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
-
-
-class RegenerateSectionRequest(BaseModel):
-    project_id: str
-    heading: str
-    instructions: Optional[str] = None
-
-
-@router.post("/regenerate-section")
-async def regenerate_report_section(
-    body: RegenerateSectionRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Regenerate a single section of the research report."""
-    project = _get_project(body.project_id, current_user.id, db)
-    report = _get_output(db, project.id, "report")
-    if not report or not isinstance(report.get("sections"), list):
-        raise HTTPException(status_code=400, detail="Generate the report first")
-
-    llm = build_llm_client_for_user(current_user)
-    target_idx = next(
-        (i for i, s in enumerate(report["sections"]) if s.get("heading", "").lower() == body.heading.lower()),
-        None,
-    )
-    if target_idx is None:
-        raise HTTPException(status_code=404, detail=f"Section '{body.heading}' not found")
-
-    current_content = report["sections"][target_idx].get("content", "")
-    prompt = (
-        f"Rewrite and improve the '{body.heading}' section of the research paper titled '{report.get('title', project.title)}'.\n"
-        f"Abstract: {report.get('abstract', '')}\n"
-        f"Current Section Content:\n{current_content}\n\n"
-        f"User Instructions: {body.instructions or 'Make it more rigorous, detailed, and publication-ready.'}\n\n"
-        "Return only the updated section prose (no heading prefix)."
-    )
-    updated_content = await llm.complete(
-        prompt,
-        system="You are an expert academic researcher. Write rigorous, publication-ready prose.",
-        json_mode=False,
-    )
-    report["sections"][target_idx]["content"] = updated_content.strip()
-    _save_output(db, project.id, "report", report)
-    return {"report": report, "updated_heading": body.heading}
-
-
-@router.get("/{project_id}/download/latex")
-async def download_latex(
-    project_id: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Export the generated research report as an Overleaf-ready IEEE LaTeX (.tex) file."""
-    from fastapi.responses import Response
-    project = _get_project(project_id, current_user.id, db)
-    report = _get_output(db, project.id, "report")
-    if not report:
-        raise HTTPException(status_code=400, detail="Generate the report first")
-
-    title = report.get("title", project.title or "Research Report")
-    abstract = report.get("abstract", "")
-    lines = [
-        r"\documentclass[conference]{IEEEtran}",
-        r"\usepackage{cite}",
-        r"\usepackage{amsmath,amssymb,amsfonts}",
-        r"\usepackage{graphicx}",
-        r"\begin{document}",
-        rf"\title{{{title}}}",
-        r"\maketitle",
-        r"\begin{abstract}",
-        abstract,
-        r"\end{abstract}",
-        "",
-    ]
-    for sec in report.get("sections", []):
-        lines.append(rf"\section{{{sec.get('heading', 'Section')}}}")
-        lines.append(sec.get("content", ""))
-        lines.append("")
-
-    refs = report.get("references", [])
-    if refs:
-        lines.append(r"\begin{thebibliography}{99}")
-        for i, ref in enumerate(refs, 1):
-            text = ref.get("citation") or ref.get("title") or str(ref)
-            lines.append(rf"\bibitem{{ref{i}}} {text}")
-        lines.append(r"\end{thebibliography}")
-
-    lines.append(r"\end{document}")
-    tex_content = "\n".join(lines)
-    return Response(
-        content=tex_content,
-        media_type="application/x-tex",
-        headers={"Content-Disposition": f'attachment; filename="{project_id}_paper.tex"'},
     )

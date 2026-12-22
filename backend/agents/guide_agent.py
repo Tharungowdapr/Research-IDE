@@ -5,7 +5,7 @@ tech stack recommendations, timelines, and success criteria.
 
 import json
 import re
-from typing import Dict, List, Any
+from typing import Dict, List
 from core.llm_client import LLMClient
 
 

@@ -5,7 +5,6 @@ Project Routes: Create, List, Get, Delete
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from typing import Optional
 
 from core.database import get_db
 from core.security import get_current_user
@@ -91,7 +90,7 @@ async def get_paper_full_text(
     """Get full text of a paper from cache."""
     from models.project import PaperCache
     
-    project = _get_project_or_404(project_id, current_user.id, db)
+    _get_project_or_404(project_id, current_user.id, db)
     
     paper = (
         db.query(PaperCache)

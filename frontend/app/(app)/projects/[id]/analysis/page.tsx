@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Brain, ArrowRight, Loader2, AlertCircle, Sparkles, Send,
@@ -57,7 +57,7 @@ function analysisToMarkdown(a: any): string {
 export default function ProjectAnalysisPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const autoStartedRef = useRef(false);
+  const stopAnalysis = useRef<(() => void) | null>(null);
 
   const [project, setProject] = useState<any>(null);
   const [description, setDescription] = useState('');
@@ -72,11 +72,12 @@ export default function ProjectAnalysisPage() {
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState('');
 
-  const runAnalysis = async (desc: string) => {
+  const runAnalysis = useCallback((desc: string) => {
+    stopAnalysis.current?.();
     setAnalyzing(true);
     setStreamText('');
     setError('');
-    pipelineAPI.streamProjectAnalysis(
+    stopAnalysis.current = pipelineAPI.streamProjectAnalysis(
       id,
       desc,
       (chunk) => setStreamText((prev) => prev + chunk),
@@ -93,12 +94,20 @@ export default function ProjectAnalysisPage() {
         setAnalyzing(false);
       }
     );
-  };
+  }, [id]);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setAnalyzing(false);
+    setAnalysis(null);
+    setHistory([]);
+    setActiveVersion(null);
+    setError('');
     (async () => {
       try {
         const p = await projectsAPI.get(id);
+        if (!active) return;
         setProject(p);
         const initialDesc = p.input_text || p.raw_input || '';
         setDescription(initialDesc);
@@ -109,19 +118,17 @@ export default function ProjectAnalysisPage() {
             setHistory(vers);
             if (vers.length > 0) setActiveVersion(vers[vers.length - 1].version);
           }
-        } else if (initialDesc && !autoStartedRef.current) {
-          autoStartedRef.current = true;
-          setLoading(false);
-          await runAnalysis(initialDesc);
-          return;
+        } else if (initialDesc) {
+          runAnalysis(initialDesc);
         }
       } catch (e: any) {
-        setError(e.response?.data?.detail || 'Failed to load project');
+        if (active) setError(e.response?.data?.detail || 'Failed to load project');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
-  }, [id]);
+    return () => { active = false; stopAnalysis.current?.(); };
+  }, [id, runAnalysis]);
 
   const handleRefine = async () => {
     if (!feedback.trim()) return;

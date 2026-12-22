@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { X, Download, Copy, Search, Loader2, AlertCircle } from 'lucide-react';
 
 interface FullTextViewerProps {

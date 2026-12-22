@@ -15,7 +15,6 @@ export default function ResultsPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [analysis, setAnalysis] = useState<any>(null);
-  const [userResults, setUserResults] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -35,7 +34,6 @@ export default function ResultsPage() {
         const p = await projectsAPI.get(id);
         if (p.outputs?.analysis_template) setAnalysis(p.outputs.analysis_template);
         if (p.outputs?.user_results) {
-          setUserResults(p.outputs.user_results);
           const existing = p.outputs.user_results;
           const entries = Object.entries(existing)
             .filter(([k]) => k !== 'notes')
@@ -69,18 +67,16 @@ export default function ResultsPage() {
     setError('');
     setSaved(false);
     try {
-      const metricsObj: Record<string, any> = {};
-      for (const m of metrics) {
-        if (m.key.trim()) {
-          const num = parseFloat(m.value);
-          metricsObj[m.key.trim()] = isNaN(num) ? m.value : num;
-        }
-      }
+      const metricsObj = Object.fromEntries(metrics.flatMap(({ key, value }) => {
+        const label = key.trim();
+        const text = value.trim();
+        if (!label || !text || label === 'notes') return [];
+        const number = Number(text);
+        return [[label, Number.isFinite(number) ? number : text] as const];
+      }));
       if (extraNotes.trim()) metricsObj.notes = extraNotes.trim();
 
-      const payload: any = { project_id: id, metrics: metricsObj };
       await agentsAPI.uploadResults(id, metricsObj);
-      setUserResults(metricsObj);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (e: any) {

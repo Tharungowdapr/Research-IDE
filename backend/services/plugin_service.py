@@ -4,9 +4,7 @@ Plugin System Service - Third-party tool integration
 
 import os
 import importlib
-import json
 from typing import Dict, List, Any, Optional
-from core.config import settings
 
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins")
@@ -247,7 +245,7 @@ async def _call_google_scholar(params: Dict) -> Dict:
                         "snippet": item.get("snippet", ""),
                     })
                 return {"results": results}
-        except Exception as e:
+        except Exception:
             pass
 
     try:

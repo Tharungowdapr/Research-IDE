@@ -3,8 +3,6 @@ Chat Agent — Conversational research assistant that answers questions
 using project context (papers, gaps, ideas, plans, reports).
 """
 
-import json
-import re
 from typing import Dict, List, Any, AsyncGenerator
 from core.llm_client import LLMClient
 

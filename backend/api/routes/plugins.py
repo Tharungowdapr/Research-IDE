@@ -3,11 +3,8 @@ Plugin Management Routes
 """
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
-from sqlalchemy.orm import Session
-from typing import List, Dict, Any
+from typing import Dict, Any
 
-from core.database import get_db
 from core.security import get_current_user
 from models.user import User
 from services.plugin_service import registry, load_plugins, create_sample_plugin

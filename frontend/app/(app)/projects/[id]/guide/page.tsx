@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  BookOpen, Download, Loader2, ArrowRight, FileText,
+  BookOpen, Download, Loader2, ArrowRight,
   CheckCircle2, Clock, AlertCircle, Presentation,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';

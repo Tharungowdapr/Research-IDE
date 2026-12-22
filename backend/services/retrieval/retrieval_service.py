@@ -6,7 +6,6 @@ Sources: arXiv, Semantic Scholar, OpenAlex, PapersWithCode
 import httpx
 import asyncio
 import re
-import hashlib
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
@@ -57,7 +56,6 @@ async def _cache_and_extract(
 ) -> List[Dict]:
     """Check cache, write new entries, and extract full text for top papers."""
     from models.project import PaperCache
-    from core.database import SessionLocal
 
     enriched = []
     for i, paper in enumerate(papers):

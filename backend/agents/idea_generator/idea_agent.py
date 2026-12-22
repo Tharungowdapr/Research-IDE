@@ -5,7 +5,7 @@ Round 1: Generate 6 ideas | Round 2: Critique | Round 3: Defend & Refine
 
 import json
 import re
-from typing import List, Dict, Any
+from typing import List, Dict
 from core.llm_client import LLMClient
 from core.quality_gate import validate_ideas_batch
 

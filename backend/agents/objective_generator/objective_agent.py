@@ -3,7 +3,6 @@ Objective Generator Agent
 Generates SMART research objectives from a selected idea and full project context.
 """
 
-import json
 from typing import List, Dict
 from core.llm_client import LLMClient
 from agents.shared.context_builder import format_project_context, parse_json

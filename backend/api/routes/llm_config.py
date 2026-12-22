@@ -8,7 +8,7 @@ LLM Configuration Routes
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from typing import Optional, Dict
+from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -20,7 +20,6 @@ from core.llm_client import (
     get_ollama_models,
     LLMClient,
     LLMProvider,
-    build_llm_client_for_user,
 )
 from models.user import User
 
@@ -56,7 +55,6 @@ async def get_usage_stats(
 ):
     """Return aggregated token usage and cost stats for the current user."""
     from models.project import UsageLog
-    from sqlalchemy import func
 
     logs = db.query(UsageLog).filter(UsageLog.user_id == current_user.id).all()
 

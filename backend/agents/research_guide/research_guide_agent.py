@@ -5,7 +5,7 @@ Replaces the old code generation agent (Step 6).
 
 import json
 import re
-from typing import Dict, List, Any
+from typing import Dict, List
 from core.llm_client import LLMClient
 
 

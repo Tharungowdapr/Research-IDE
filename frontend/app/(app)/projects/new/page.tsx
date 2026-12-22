@@ -7,6 +7,7 @@ import {
   Paperclip, FileText, Image as ImageIcon, X,
 } from 'lucide-react';
 import { projectsAPI, pipelineAPI } from '@/services/api';
+import ReferenceArtwork from '@/components/ReferenceArtwork';
 
 const EXAMPLES = [
   'Crop yield prediction in India using satellite imagery with low compute requirements',
@@ -67,60 +68,60 @@ export default function NewProjectPage() {
   };
 
   return (
-    <div className="p-8 max-w-3xl mx-auto">
+    <div className="workspace-content max-w-6xl mx-auto">
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600/20">
             <Sparkles size={18} className="text-brand-400" />
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">New Research Project</h1>
+          <h1 className="workspace-title">New Research Project</h1>
         </div>
-        <p className="text-sm text-[var(--text-secondary)] ml-12">
-          Describe your research idea and attach any supporting documents, PDFs, or images.
+        <p className="text-sm text-[var(--text-secondary)]">
+          Define the question you want to investigate. Add supporting files if you already have them.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <div className="project-start-spread">
+      <form onSubmit={handleSubmit} className="project-form space-y-5">
         {error && (
-          <div className="rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400">
+          <div className="settings-notice text-sm" role="alert">
             {error}
           </div>
         )}
 
-        <div className="card">
-          <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+        <section>
+          <label htmlFor="project-title" className="block font-semibold mb-1.5">
             Project Title <span className="text-[var(--text-muted)]">(optional — auto-generated if empty)</span>
           </label>
           <input
+            id="project-title"
             type="text"
             className="input"
             placeholder="e.g. Crop Yield Prediction with Satellite Data"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-        </div>
+        </section>
 
-        <div className="card space-y-3">
+        <section className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-              Research Description <span className="text-red-400">*</span>
+            <label htmlFor="research-question" className="block font-semibold mb-1.5">
+              Research problem or question <span className="text-sm font-normal">(required)</span>
             </label>
             <textarea
+              id="research-question"
               className="input min-h-[160px] resize-y font-sans text-sm leading-relaxed"
-              placeholder="Describe your research problem in detail. Include:
-• The domain (e.g., NLP, computer vision, healthcare AI)
-• The specific problem you want to solve
-• Any constraints (compute budget, region, dataset size)
-• What kind of contribution you aim to make"
+              placeholder="How does tree shade affect midday temperature across comparable city blocks?"
+              aria-describedby="research-question-help"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               required
               autoFocus
             />
             <div className="flex justify-between mt-1.5">
-              <span className="text-xs text-[var(--text-muted)]">Be as specific as possible for better results</span>
-              <span className={`text-xs ${inputText.length < 50 ? 'text-yellow-400' : 'text-[var(--text-muted)]'}`}>
-                {inputText.length} chars {inputText.length < 50 ? '(too short)' : ''}
+              <span id="research-question-help" className="text-xs text-[var(--text-secondary)]">Include what you want to learn, the setting, and any known constraints. Use at least 20 characters.</span>
+              <span className="shrink-0 pl-2 text-xs text-[var(--text-secondary)]">
+                {inputText.length} characters
               </span>
             </div>
           </div>
@@ -197,7 +198,7 @@ export default function NewProjectPage() {
               </div>
             )}
           </div>
-        </div>
+        </section>
 
         {/* Examples */}
         <div>
@@ -210,7 +211,7 @@ export default function NewProjectPage() {
                 key={ex}
                 type="button"
                 onClick={() => setInputText(ex)}
-                className="text-left rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs text-[var(--text-secondary)] hover:border-brand-500/40 hover:text-brand-400 transition-all"
+                className="btn-ghost justify-start text-left"
               >
                 {ex}
               </button>
@@ -226,10 +227,16 @@ export default function NewProjectPage() {
           {loading ? (
             <><Loader2 size={16} className="animate-spin" /> Creating project...</>
           ) : (
-            <>Start Research Journey <ArrowRight size={16} /></>
+            <>Create project <ArrowRight size={16} /></>
           )}
         </button>
       </form>
+      <aside className="project-start-aside">
+        <ReferenceArtwork variant="layers" />
+        <h2 className="mt-4 text-xl font-semibold">Start with a question</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Add the population, setting, and constraints you already know. You can refine the scope in Question analysis.</p>
+      </aside>
+      </div>
     </div>
   );
 }

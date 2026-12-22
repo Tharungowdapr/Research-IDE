@@ -8,6 +8,7 @@ import {
   Bolt, Brain, Sparkles, Waves, Server, GitMerge,
 } from 'lucide-react';
 import { llmAPI } from '@/services/api';
+import ReferenceArtwork from '@/components/ReferenceArtwork';
 
 interface Provider {
   id: string;
@@ -30,11 +31,6 @@ interface OllamaModel { id: string; name: string; size: string; }
 const PROVIDER_ICON_COMPONENTS: Record<string, React.ElementType> = {
   openai: Cpu, anthropic: Brain, groq: Zap,
   gemini: Sparkles, cohere: Waves, ollama: Server, openrouter: GitMerge,
-};
-
-const PROVIDER_COLORS: Record<string, string> = {
-  openai: 'emerald', anthropic: 'violet', groq: 'yellow',
-  gemini: 'blue', cohere: 'teal', ollama: 'orange', openrouter: 'pink',
 };
 
 function fmt(n: number, decimals = 2) { return n.toFixed(decimals); }
@@ -229,18 +225,17 @@ export default function LLMSettingsPage() {
   );
 
   return (
-    <div className="p-8 max-w-3xl mx-auto space-y-6">
+    <div className="provider-editorial workspace-content w-full min-w-0 max-w-6xl">
 
       {/* ── Header ── */}
-      <div className="flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600/20">
-          <Cpu size={18} className="text-brand-400" />
-        </div>
+      <div className="pine-rule mb-5 pb-4">
         <div>
-          <h1 className="text-xl font-bold text-[var(--text-primary)]">AI Model Settings</h1>
-          <p className="text-xs text-[var(--text-muted)]">Select provider → enter API key → choose model</p>
+          <h2 className="workspace-title">AI providers</h2>
+          <p className="mt-2 text-sm">Configure a model provider for writing, analysis, and review.</p>
         </div>
       </div>
+      <div className="provider-editorial-art"><ReferenceArtwork variant="servers" /></div>
+      <div className="provider-editorial-controls space-y-4">
 
       {loadError && (
         <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-400 flex items-center justify-between">
@@ -249,35 +244,13 @@ export default function LLMSettingsPage() {
         </div>
       )}
 
-      {/* ── Step 1: Provider picker ── */}
-      <div className="card">
-        <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide mb-3">Step 1 — Select Provider</p>
-        <div className="grid grid-cols-4 gap-2">
-          {providers.map(p => {
-            const conf = isConfigured(p.id);
-            const active = activeProvider === p.id;
-            return (
-              <button
-                key={p.id}
-                onClick={() => handleSelectProvider(p.id)}
-                className={`relative rounded-xl border p-3 text-center transition-all ${
-                  active
-                    ? 'border-brand-500 bg-brand-600/10'
-                    : 'border-[var(--border)] hover:border-brand-500/40 bg-[var(--bg-secondary)]'
-                }`}
-              >
-                {conf && (
-                  <span className="absolute top-1.5 right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500">
-                    <Check size={9} className="text-white" />
-                  </span>
-                )}
-                <div className="text-2xl mb-1">{(() => { const IconComp = PROVIDER_ICON_COMPONENTS[p.id] || Cpu; return <IconComp size={20} className="text-[var(--text-primary)]" />; })()}</div>
-                <p className="text-[10px] font-medium text-[var(--text-primary)] leading-tight">{p.name.split(' ')[0]}</p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <label className="flex items-center gap-4 border-b border-[var(--border)] pb-4 font-semibold">
+        <span className="w-24 shrink-0">Provider</span>
+        <select className="input provider-select" value={activeProvider || ''} onChange={(event) => handleSelectProvider(event.target.value)}>
+          {!activeProvider && <option value="" disabled>Choose a provider</option>}
+          {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+        </select>
+      </label>
 
       {/* ── Step 2: API Key ── */}
       {currentProvider && (
@@ -288,7 +261,7 @@ export default function LLMSettingsPage() {
             </p>
             {configured && (
               <span className="flex items-center gap-1 text-xs text-emerald-400 font-medium">
-                <Check size={11} /> Configured
+                <Check size={11} /> {currentProvider.requires_key ? 'API key saved' : 'Local provider'}
               </span>
             )}
           </div>
@@ -296,10 +269,10 @@ export default function LLMSettingsPage() {
           {/* Ollama — no key needed */}
           {!currentProvider.requires_key ? (
             <div className="space-y-3">
-              <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 p-3 text-xs text-blue-400">
+              <div className="settings-notice text-sm">
                 <p className="font-medium mb-0.5">No API key required</p>
-                <p className="text-blue-300/80">Ollama runs locally on your machine.</p>
-                <a href="https://ollama.ai" target="_blank" className="inline-flex items-center gap-1 mt-1.5 underline hover:text-blue-300">
+                <p>Ollama runs locally on your machine.</p>
+                <a href="https://ollama.ai" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 mt-1.5 underline">
                   <Globe size={10} /> ollama.ai <ExternalLink size={10} />
                 </a>
               </div>
@@ -572,6 +545,7 @@ export default function LLMSettingsPage() {
             </p>
           </>
         )}
+      </div>
       </div>
     </div>
   );

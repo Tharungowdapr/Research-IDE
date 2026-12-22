@@ -2,6 +2,7 @@
 Agent Routes: Gap Analysis, Idea Generation, Planning, Code, Report, Downloads, Streaming
 """
 
+import base64
 import io
 import json as json_lib
 import re
@@ -11,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from typing import Optional
+from typing import Literal, Optional
 
 from core.database import get_db
 from core.security import get_current_user, verify_token
@@ -40,6 +41,21 @@ router = APIRouter()
 
 class AgentRequest(BaseModel):
     project_id: str
+
+
+PaperLayout = Literal["ieee", "journal", "apa"]
+
+
+class ReportRequest(AgentRequest):
+    paper_layout: PaperLayout = "ieee"
+
+
+def _apply_publication_profile(report: dict, user: User):
+    profile = user.publication_profile
+    report["authors"] = [user.name] if user.name else []
+    affiliation = ", ".join(part for part in (profile.department, profile.institution, profile.location) if part) if profile else ""
+    report["affiliations"] = [affiliation] if affiliation else []
+    report["emails"] = [profile.publication_email] if profile and profile.publication_email else []
 
 
 class SelectIdeaRequest(BaseModel):
@@ -460,7 +476,7 @@ async def generate_code_stream(
 
 @router.post("/generate-report")
 async def generate_report(
-    body: AgentRequest,
+    body: ReportRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -482,10 +498,13 @@ async def generate_report(
             plan or {},
             intent,
             llm,
+            results=_get_output(db, project.id, "user_results"),
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Report generation failed: {str(e)}")
 
+    report["paper_layout"] = getattr(body, "paper_layout", "ieee")
+    _apply_publication_profile(report, current_user)
     _save_output(db, project.id, "report", report)
     project.status = "done"
     db.commit()
@@ -495,7 +514,7 @@ async def generate_report(
 
 @router.post("/generate-report/stream")
 async def generate_report_stream(
-    body: AgentRequest,
+    body: ReportRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -519,7 +538,10 @@ async def generate_report_stream(
                 plan or {},
                 intent,
                 llm,
+                results=_get_output(db, project.id, "user_results"),
             )
+            report["paper_layout"] = body.paper_layout
+            _apply_publication_profile(report, current_user)
             _save_output(db, project.id, "report", report)
             project.status = "done"
             db.commit()
@@ -538,6 +560,7 @@ class RegenerateSectionRequest(BaseModel):
     project_id: str
     heading: str
     instructions: Optional[str] = None
+    preview: bool = False
 
 
 @router.post("/regenerate-section")
@@ -565,7 +588,8 @@ async def regenerate_report_section(
         f"Rewrite and improve the '{body.heading}' section of the research paper titled '{report.get('title', project.title)}'.\n"
         f"Abstract: {report.get('abstract', '')}\n"
         f"Current Section Content:\n{current_content}\n\n"
-        f"User Instructions: {body.instructions or 'Make it more rigorous, detailed, and publication-ready.'}\n\n"
+        f"Research notes and experiment logs: {report.get('research_notes', '')}\n\n"
+        f"User Instructions: {body.instructions or 'Clarify the section using the supplied material. Preserve factual claims and citations. Do not invent results.'}\n\n"
         "Return only the updated section prose (no heading prefix)."
     )
     updated_content = await llm.complete(
@@ -573,6 +597,8 @@ async def regenerate_report_section(
         system="You are an expert academic researcher. Write rigorous, publication-ready prose.",
         json_mode=False,
     )
+    if body.preview:
+        return {"suggestion": updated_content.strip(), "updated_heading": body.heading}
     report["sections"][target_idx]["content"] = updated_content.strip()
     _save_output(db, project.id, "report", report)
     return {"report": report, "updated_heading": body.heading}
@@ -781,6 +807,7 @@ async def get_citation_graph(
 @router.get("/{project_id}/download/docx")
 async def download_docx(
     project_id: str,
+    layout: PaperLayout | None = None,
     current_user: User = Depends(_get_user_for_download),
     db: Session = Depends(get_db),
 ):
@@ -791,7 +818,7 @@ async def download_docx(
         raise HTTPException(status_code=400, detail="Generate the report first")
 
     from services.export_service import generate_docx
-    docx_bytes = generate_docx(report)
+    docx_bytes = generate_docx(report, layout)
 
     return StreamingResponse(
         io.BytesIO(docx_bytes),
@@ -803,6 +830,7 @@ async def download_docx(
 @router.get("/{project_id}/download/pdf")
 async def download_pdf(
     project_id: str,
+    layout: PaperLayout | None = None,
     current_user: User = Depends(_get_user_for_download),
     db: Session = Depends(get_db),
 ):
@@ -814,7 +842,7 @@ async def download_pdf(
 
     from services.export_service import generate_pdf
     try:
-        pdf_bytes = generate_pdf(report)
+        pdf_bytes = generate_pdf(report, layout)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
 
@@ -823,6 +851,32 @@ async def download_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=research_paper.pdf"},
     )
+
+
+@router.get("/{project_id}/preview/pdf")
+def preview_report_pdf(
+    project_id: str,
+    page: int = Query(1, ge=1),
+    layout: PaperLayout | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    import fitz
+    from services.export_service import generate_pdf
+
+    _get_project(project_id, current_user.id, db)
+    report = _get_output(db, project_id, "report")
+    if not report:
+        raise HTTPException(404, "Save a manuscript draft before previewing it.")
+    try:
+        with fitz.open(stream=generate_pdf(report, layout), filetype="pdf") as document:
+            if page > len(document):
+                raise HTTPException(404, "Preview page does not exist.")
+            image = document[page - 1].get_pixmap(matrix=fitz.Matrix(1.45, 1.45), alpha=False)
+            return {"pages": len(document), "image": base64.b64encode(image.tobytes("png")).decode("ascii")}
+    except (ValueError, RuntimeError) as error:
+        logging.exception("Could not render manuscript PDF preview")
+        raise HTTPException(422, "Could not render this draft. Check its figure files and try again.") from error
 
 
 # ── Guide Generation ──────────────────────────────────────────────────────────
@@ -1048,6 +1102,15 @@ async def save_report(
 ):
     """Save edited report data back to the report output."""
     _get_project(body.project_id, current_user.id, db)
+    from services.export_service import PAPER_LAYOUTS, manuscript_figures
+
+    if "paper_layout" in body.report and body.report["paper_layout"] not in sorted(PAPER_LAYOUTS):
+        raise HTTPException(422, "Choose a supported paper layout.")
+    try:
+        for _ in manuscript_figures(body.report):
+            pass
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
     _save_output(db, body.project_id, "report", body.report)
     return {"status": "ok"}
 

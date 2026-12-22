@@ -1,17 +1,18 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import {
-  CheckCircle2, ArrowRight, Loader2, AlertCircle, FileText,
+  CheckCircle2, Loader2, AlertCircle, FileText,
   BookOpen, Award, Mail, ClipboardList,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';
+import ManuscriptPreflight, { type ReviewDraft } from '@/components/ManuscriptPreflight';
 
 export default function PublishPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const [review, setReview] = useState<any>(null);
+  const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
@@ -20,6 +21,7 @@ export default function PublishPage() {
     (async () => {
       try {
         const p = await projectsAPI.get(id);
+        setDraft(p.outputs?.report || null);
         if (p.outputs?.review) setReview(p.outputs.review);
       } catch (e: any) {
         setError(e.response?.data?.detail || 'Failed to load project');
@@ -45,14 +47,17 @@ export default function PublishPage() {
   if (loading) return <div className="p-8 flex justify-center"><Loader2 className="animate-spin text-brand-400" /></div>;
 
   return (
-    <div className="p-8 max-w-5xl mx-auto">
+    <div className="workspace-content max-w-7xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Review & Publish</h1>
-        <p className="text-xs text-[var(--text-muted)] mt-0.5">Step 13 of 13 — Final review and publication prep</p>
+        <h1 className="workspace-title">Review</h1>
+        <p className="text-sm text-[var(--text-muted)] mt-1">Preflight checks for the manuscript</p>
       </div>
 
       {error && <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400 flex items-center gap-2"><AlertCircle size={14} /> {String(error)}</div>}
 
+      <ManuscriptPreflight key={id} projectId={id} draft={draft} />
+
+      <h2 className="mt-8 mb-4 text-2xl font-bold">Publication preparation</h2>
       {!review && !generating ? (
         <div className="card text-center py-16">
           <CheckCircle2 size={32} className="mx-auto mb-3 text-[var(--text-muted)]" />

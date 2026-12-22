@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Cpu, MemoryStick, HardDrive, Wifi, Battery,
-  Thermometer, Zap, Leaf, Activity, Loader2, BatteryCharging,
+  Cpu, Wifi,
+  Thermometer, Leaf,
 } from 'lucide-react';
 import { systemAPI } from '@/services/api';
+import ReferenceArtwork from '@/components/ReferenceArtwork';
 
 const MAX_HISTORY = 60;
 
@@ -20,19 +21,20 @@ type Snap = {
   energy: { cpu_draw_w: number; ram_draw_w: number; total_draw_w: number; note: string };
 };
 
-type Series = { values: number[]; color: string; label: string; unit: string; max?: number };
+type Series = { values: number[]; color: string; label: string; unit: string; dashed?: boolean };
 
 function LineChart({ series, height = 120, title, subtitle }: {
   series: Series[]; height?: number; title?: string; subtitle?: string;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; idx: number } | null>(null);
-  const W = 600; const H = height; const PL = 38; const PR = 8; const PT = 6; const PB = 24;
+  const W = 430; const H = height; const PL = 40; const PR = 12; const PT = 8; const PB = 26;
   const cW = W - PL - PR; const cH = H - PT - PB;
   const gridLines = [0, 25, 50, 75, 100];
   const len = Math.max(...series.map(s => s.values.length), 2);
 
-  const getMax = (s: Series) => s.max ?? 100;
+  const maximum = series.every((item) => item.unit === '%') ? 100 :
+    Math.max(1, Math.ceil(Math.max(0, ...series.flatMap((item) => item.values)) / 4) * 4);
   const toX = (i: number) => PL + (i / (Math.max(len - 1, 1))) * cW;
   const toY = (v: number, max: number) => PT + cH - (Math.min(v, max) / max) * cH;
 
@@ -58,22 +60,22 @@ function LineChart({ series, height = 120, title, subtitle }: {
   };
 
   return (
-    <div className="relative">
+    <div className="monitor-chart relative">
       {(title || subtitle) && (
         <div className="flex items-center gap-3 mb-2">
-          {title && <p className="text-xs font-semibold text-[var(--text-secondary)]">{title}</p>}
-          {subtitle && <p className="text-[10px] text-[var(--text-muted)]">{subtitle}</p>}
-          <div className="flex gap-3 ml-auto">
+          {title && <h3 className="font-semibold">{title}</h3>}
+          {subtitle && <p className="text-xs text-[var(--text-secondary)]">{subtitle}</p>}
+          <div className="flex flex-wrap gap-2 ml-auto">
             {series.map(s => (
-              <span key={s.label} className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
-                <span className="h-2 w-4 rounded-full inline-block" style={{ background: s.color }} />
-                {s.label}
+              <span key={s.label} className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                <span aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: s.color, borderStyle: s.dashed ? 'dashed' : 'solid' }} />
+                {s.label}{s.values.length > 0 && <strong>{s.values[s.values.length - 1].toFixed(1)} {s.unit}</strong>}
               </span>
             ))}
           </div>
         </div>
       )}
-      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height }}
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height }} role="img" aria-label={title || 'System metrics chart'}
         onMouseMove={handleMouseMove} onMouseLeave={() => setTooltip(null)}>
         {gridLines.map(g => {
           const y = PT + cH - (g / 100) * cH;
@@ -81,7 +83,7 @@ function LineChart({ series, height = 120, title, subtitle }: {
             <g key={g}>
               <line x1={PL} y1={y} x2={W - PR} y2={y}
                 stroke="var(--border)" strokeWidth="0.5" strokeDasharray={g === 0 ? 'none' : '3,3'} />
-              <text x={PL - 4} y={y + 3} textAnchor="end" fontSize="8" fill="var(--text-muted)">{g}</text>
+              <text x={PL - 5} y={y + 3} textAnchor="end" fontSize="11" fill="var(--text-secondary)">{Number((g * maximum / 100).toPrecision(3))}</text>
             </g>
           );
         })}
@@ -89,18 +91,18 @@ function LineChart({ series, height = 120, title, subtitle }: {
           const x = PL + t * cW;
           const sec = Math.round((1 - t) * len * 2);
           return (
-            <text key={t} x={x} y={H - 4} textAnchor="middle" fontSize="8" fill="var(--text-muted)">
+            <text key={t} x={x} y={H - 4} textAnchor="middle" fontSize="10" fill="var(--text-secondary)">
               {sec === 0 ? 'now' : `-${sec}s`}
             </text>
           );
         })}
         {series.map(s => {
-          const max = getMax(s);
+          const max = maximum;
           return (
             <g key={s.label}>
               <path d={buildArea(s.values, max)} fill={s.color} fillOpacity="0.08" />
               <path d={buildPath(s.values, max)} fill="none" stroke={s.color}
-                strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+                strokeWidth="2" strokeDasharray={s.dashed ? '5 3' : undefined} strokeLinejoin="round" strokeLinecap="round" />
               {s.values.length > 0 && (
                 <circle
                   cx={toX(s.values.length - 1)}
@@ -166,9 +168,8 @@ function Bar({ value, color }: { value: number; color: string }) {
   );
 }
 
-function pctColor(p: number) { return p < 50 ? '#22c55e' : p < 75 ? '#f59e0b' : '#ef4444'; }
+function pctColor(p: number) { return p < 50 ? '#497454' : '#173d30'; }
 function fmtTime(s: number) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h > 0 ? `${h}h ${m}m` : `${m}m`; }
-function fmtWh(wh: number) { return wh < 1 ? `${(wh * 1000).toFixed(1)} mWh` : `${wh.toFixed(3)} Wh`; }
 function co2Rate(w: number) { const g = w * 0.4; return g < 1000 ? `${g.toFixed(1)} g/hr` : `${(g / 1000).toFixed(2)} kg/hr`; }
 
 export default function SystemMonitorPage() {
@@ -176,6 +177,7 @@ export default function SystemMonitorPage() {
   const [latest, setLatest] = useState<Snap | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   const pushSnap = useCallback((snap: Snap) => {
@@ -193,24 +195,16 @@ export default function SystemMonitorPage() {
       (data) => {
         pushSnap(data);
         setConnected(true);
+        setError('');
       },
       (err) => {
         console.error('System stream error:', err);
         setConnected(false);
-        setError('Connection lost. Retrying...');
+        setError('The metrics connection was interrupted.');
       }
     );
     return () => { cleanupRef.current?.(); };
-  }, [pushSnap]);
-
-  if (!latest && !error) {
-    return (
-      <div className="p-8 max-w-6xl mx-auto flex flex-col items-center justify-center min-h-[400px] gap-3">
-        <Loader2 className="animate-spin text-brand-400" size={24} />
-        <p className="text-sm text-[var(--text-secondary)]">Connecting to system monitor...</p>
-      </div>
-    );
-  }
+  }, [pushSnap, attempt]);
 
   const cpuPct = latest?.cpu?.percent ?? 0;
   const ramPct = latest?.ram?.percent ?? 0;
@@ -218,23 +212,23 @@ export default function SystemMonitorPage() {
   const batPct = latest?.battery?.percent ?? 0;
   const batPlugged = latest?.battery?.plugged ?? false;
 
-  const cpuSeries: Series[] = [{ values: history.map(h => h.cpu.percent), color: '#6366f1', label: 'CPU', unit: '%' }];
-  const ramSeries: Series[] = [{ values: history.map(h => h.ram.percent), color: '#22c55e', label: 'RAM', unit: '%' }];
+  const cpuSeries: Series[] = [{ values: history.map(h => h.cpu.percent), color: '#235845', label: 'CPU', unit: '%' }];
+  const ramSeries: Series[] = [{ values: history.map(h => h.ram.percent), color: '#497454', label: 'RAM', unit: '%' }];
   const netSeries: Series[] = [
-    { values: history.map(h => h.network.bytes_recv_mb), color: '#3b82f6', label: 'Recv', unit: 'MB', max: undefined },
-    { values: history.map(h => h.network.bytes_sent_mb), color: '#f59e0b', label: 'Sent', unit: 'MB', max: undefined },
+    { values: history.map(h => h.network.bytes_recv_mb), color: '#235845', label: 'Recv', unit: 'MB', dashed: false },
+    { values: history.map(h => h.network.bytes_sent_mb), color: '#627b3c', label: 'Sent', unit: 'MB', dashed: true },
   ];
-  const powerSeries: Series[] = [{ values: history.map(h => h.energy.total_draw_w), color: '#ef4444', label: 'Power', unit: 'W', max: undefined }];
+  const powerSeries: Series[] = [{ values: history.map(h => h.energy.total_draw_w), color: '#173d30', label: 'Power', unit: 'W', dashed: false }];
 
   const net_recv_rates = history.length > 1
-    ? history.slice(1).map((h, i) => h.network.bytes_recv_mb - history[i].network.bytes_recv_mb)
+    ? history.slice(1).map((h, i) => Math.max(0, h.network.bytes_recv_mb - history[i].network.bytes_recv_mb))
     : [];
   const net_send_rates = history.length > 1
-    ? history.slice(1).map((h, i) => h.network.bytes_sent_mb - history[i].network.bytes_sent_mb)
+    ? history.slice(1).map((h, i) => Math.max(0, h.network.bytes_sent_mb - history[i].network.bytes_sent_mb))
     : [];
   const netRateSeries: Series[] = [
-    { values: net_recv_rates, color: '#3b82f6', label: 'Recv rate', unit: 'MB/2s', max: undefined },
-    { values: net_send_rates, color: '#f59e0b', label: 'Send rate', unit: 'MB/2s', max: undefined },
+    { values: net_recv_rates, color: '#235845', label: 'Recv rate', unit: 'MB/2s', dashed: false },
+    { values: net_send_rates, color: '#627b3c', label: 'Send rate', unit: 'MB/2s', dashed: true },
   ];
 
   const temps = latest?.temps ?? {};
@@ -250,54 +244,56 @@ export default function SystemMonitorPage() {
     return Math.max(0, s);
   })();
 
-  const healthColor = healthScore > 70 ? '#22c55e' : healthScore > 40 ? '#f59e0b' : '#ef4444';
+  const healthColor = healthScore > 70 ? '#497454' : healthScore > 40 ? '#627b3c' : '#173d30';
   const healthLabel = healthScore > 70 ? 'Healthy' : healthScore > 40 ? 'Moderate' : 'Stressed';
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="workspace-content w-full min-w-0 max-w-7xl space-y-6">
+      <div className="monitor-header pine-rule">
         <div>
-          <h1 className="text-xl font-bold text-[var(--text-primary)]">System Monitor</h1>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">Live system metrics · updates every 2s</p>
+          <h2 className="workspace-title">System Monitor</h2>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">Monitor the server running ResearchIDE. Live samples arrive about every two seconds.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-red-500'}`} />
-            <span className="text-xs text-[var(--text-muted)]">{connected ? 'Connected' : 'Disconnected'}</span>
+            <span role="status" className="text-sm font-semibold">{connected ? 'Live' : error ? 'Disconnected' : 'Connecting'}</span>
           </div>
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5">
+          {latest && <div className="settings-chip" title="Estimated from the latest CPU, memory, disk, battery, and power readings">
             <Leaf size={13} style={{ color: healthColor }} />
             <span className="text-xs font-semibold" style={{ color: healthColor }}>{healthScore}/100</span>
-            <span className="text-[10px] text-[var(--text-muted)]">{healthLabel}</span>
-          </div>
+            <span className="text-xs text-[var(--text-secondary)]">{healthLabel} · estimate</span>
+          </div>}
         </div>
+        <ReferenceArtwork variant="servers" />
       </div>
 
       {error && (
-        <div className="rounded-lg bg-yellow-500/10 border border-yellow-500/20 px-4 py-2 text-xs text-yellow-400">{error}</div>
+        <div className="settings-notice flex flex-wrap items-center justify-between gap-3" role="alert">{error}<button type="button" className="btn-secondary" onClick={() => setAttempt((value) => value + 1)}>Reconnect</button></div>
       )}
 
-      <div className="grid grid-cols-4 gap-4">
-        <div className="card flex flex-col items-center py-4">
+      {!latest && !error && <p className="settings-notice">Waiting for the first system sample…</p>}
+      {latest && <><div className="monitor-metrics">
+        <div className="monitor-metric">
           <Gauge value={cpuPct} color={pctColor(cpuPct)} label="CPU"
             sublabel={latest?.cpu?.count_logical ? `${latest.cpu.count_logical} cores` : undefined} />
         </div>
-        <div className="card flex flex-col items-center py-4">
+        <div className="monitor-metric">
           <Gauge value={ramPct} color={pctColor(ramPct)} label="Memory"
             sublabel={latest?.ram ? `${latest.ram.used_gb.toFixed(1)} / ${latest.ram.total_gb.toFixed(1)} GB` : undefined} />
         </div>
-        <div className="card flex flex-col items-center py-4">
+        <div className="monitor-metric">
           <Gauge value={diskPct} color={pctColor(diskPct)} label="Disk"
             sublabel={latest?.disk ? `${latest.disk.free_gb.toFixed(1)} GB free` : undefined} />
         </div>
-        <div className="card flex flex-col items-center py-4">
-          <Gauge value={latest?.battery ? batPct : 0} color={latest?.battery ? (batPlugged ? '#3b82f6' : pctColor(batPct)) : '#6b7280'}
-            label={latest?.battery ? 'Battery' : 'No Battery'}
-            sublabel={latest?.battery ? (batPlugged ? 'Plugged in' : fmtTime(latest.battery.secs_left ?? 0)) : 'Desktop'} />
+        <div className="monitor-metric">
+          {latest.battery ? <Gauge value={batPct} color={pctColor(batPct)} label="Battery"
+            sublabel={batPlugged ? 'Plugged in' : latest.battery.secs_left == null ? 'Time unavailable' : fmtTime(latest.battery.secs_left)} /> :
+            <p className="text-center text-sm text-[var(--text-secondary)]">Battery unavailable</p>}
         </div>
       </div>
 
-      <div className="card space-y-4">
+      <div className="monitor-section space-y-4">
         <div className="grid grid-cols-3 gap-4">
           <div>
             <p className="text-[10px] text-[var(--text-muted)] mb-1">CPU Usage</p>
@@ -320,28 +316,28 @@ export default function SystemMonitorPage() {
         <Bar value={diskPct} color={pctColor(diskPct)} />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="card">
+      <div className="monitor-grid">
+        <div className="monitor-section">
           <LineChart series={cpuSeries} title="CPU Usage" subtitle="%" height={120} />
         </div>
-        <div className="card">
+        <div className="monitor-section">
           <LineChart series={ramSeries} title="Memory Usage" subtitle="%" height={120} />
         </div>
-        <div className="card">
+        <div className="monitor-section">
           <LineChart series={netSeries} title="Network I/O" subtitle="cumulative MB" height={120} />
         </div>
-        <div className="card">
-          <LineChart series={netRateSeries.length > 0 && netRateSeries[0].values.length > 0 ? netRateSeries : [{ values: [0], color: '#3b82f6', label: 'Rate', unit: 'MB/2s' }]}
+        <div className="monitor-section">
+          <LineChart series={netRateSeries}
             title="Network Rate" subtitle="MB per 2s interval" height={120} />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="card">
+      <div className="monitor-grid">
+        <div className="monitor-section">
           <LineChart series={powerSeries} title="Power Draw" subtitle="Watts" height={120} />
         </div>
         {tempEntries.length > 0 ? (
-          <div className="card">
+          <div className="monitor-section">
             <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2">Temperatures</p>
             <div className="space-y-2">
               {tempEntries.map(([k, v]) => (
@@ -354,7 +350,7 @@ export default function SystemMonitorPage() {
             </div>
           </div>
         ) : (
-          <div className="card">
+          <div className="monitor-section">
             <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2">Energy</p>
             <div className="space-y-2">
               <div className="flex justify-between text-xs">
@@ -379,8 +375,8 @@ export default function SystemMonitorPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="card">
+      <div className="monitor-grid">
+        <div className="monitor-section">
           <p className="text-xs font-semibold text-[var(--text-secondary)] mb-3 flex items-center gap-2">
             <Wifi size={13} /> Network Total
           </p>
@@ -395,7 +391,7 @@ export default function SystemMonitorPage() {
             </div>
           </div>
         </div>
-        <div className="card">
+        <div className="monitor-section">
           <p className="text-xs font-semibold text-[var(--text-secondary)] mb-3 flex items-center gap-2">
             <Cpu size={13} /> System Info
           </p>
@@ -426,7 +422,7 @@ export default function SystemMonitorPage() {
             )}
           </div>
         </div>
-      </div>
+      </div>      </>}
     </div>
   );
 }

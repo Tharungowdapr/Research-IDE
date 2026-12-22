@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
-import { useAuthStore } from '@/store/useAuthStore';
+import { useAuthStore, type PublicationProfile } from '@/store/useAuthStore';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const publicAuthPaths = new Set(['/auth/login', '/auth/register', '/auth/refresh']);
@@ -77,7 +77,7 @@ export const authAPI = {
 
   me: () => api.get('/auth/me').then((r) => r.data),
 
-  updateMe: (data: Partial<{ name: string; skill_level: string; interests: string[] }>) =>
+  updateMe: (data: Partial<{ name: string; skill_level: string; interests: string[]; publication_profile: PublicationProfile }>) =>
     api.patch('/auth/me', data).then((r) => r.data),
 };
 
@@ -186,6 +186,16 @@ export const papersAPI = {
     api.get(`/projects/${projectId}/papers/${paperId}/full-text`).then((r) => r.data),
 };
 
+export const orchestraAPI = {
+  status: () => api.get('/paper-orchestra/status').then((response) => response.data),
+  run: (projectId: string, idea: string, experimentLog: string) =>
+    api.post(`/paper-orchestra/${projectId}/run`, { idea, experiment_log: experimentLog }, { timeout: 46 * 60 * 1000 })
+      .then((response) => response.data),
+  download: (projectId: string, runId: string, name: string) =>
+    api.get<Blob>(`/paper-orchestra/${projectId}/${runId}/${name}`, { responseType: 'blob' })
+      .then((response) => response.data),
+};
+
 // ── Agents ───────────────────────────────────────────────────────────────────
 export const agentsAPI = {
   analyzeGaps: (projectId: string) =>
@@ -285,8 +295,13 @@ export const agentsAPI = {
   generatePresentation: (projectId: string) =>
     api.post('/agents/generate-presentation', { project_id: projectId }).then((r) => r.data),
 
-  generateReport: (projectId: string) =>
-    api.post('/agents/generate-report', { project_id: projectId }).then((r) => r.data),
+  generateReport: (projectId: string, layout = 'ieee') =>
+    api.post('/agents/generate-report', { project_id: projectId, paper_layout: layout }).then((r) => r.data),
+
+  previewReportPdf: (projectId: string, page: number, layout: string, signal?: AbortSignal) =>
+    api.get<{ pages: number; image: string }>(`/agents/${projectId}/preview/pdf`, {
+      params: { page, layout }, timeout: 30000, signal,
+    }).then((r) => r.data),
 
   streamStage: (
     stage: string,
@@ -357,6 +372,9 @@ export const agentsAPI = {
 
   regenerateSection: (projectId: string, heading: string, instructions?: string) =>
     api.post('/agents/regenerate-section', { project_id: projectId, heading, instructions }).then((r) => r.data),
+
+  previewSectionRevision: (projectId: string, heading: string) =>
+    api.post<{ suggestion: string }>('/agents/regenerate-section', { project_id: projectId, heading, preview: true }).then((r) => r.data),
 
   downloadLatexUrl: (projectId: string) => `${API_URL}/api/agents/${projectId}/download/latex`,
 };

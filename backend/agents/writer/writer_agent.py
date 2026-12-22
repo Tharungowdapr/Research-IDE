@@ -16,6 +16,7 @@ async def run_report_generation(
     plan: Dict,
     intent: Dict,
     llm: LLMClient,
+    results: Dict | None = None,
 ) -> Dict:
     """Generate an IEEE-format research paper."""
     domain = ", ".join(intent.get("domain", ["AI/ML"]))
@@ -33,12 +34,15 @@ async def run_report_generation(
             f"Novelty: {idea.get('novelty', '')[:400]}\n"
             f"Gaps: {', '.join(gap_titles) or 'identified gaps'}\n"
             f"Plan: {plan.get('overview', '')[:600]}\n"
+            f"User-supplied results: {json.dumps(results, ensure_ascii=False)[:5000] if results else 'None supplied'}\n"
+            "Describe proposed methods as plans. Report only supplied observations and measurements. "
+            "If results are unavailable, explicitly say so. Do not invent results, author details, or affiliations.\n"
         )
 
         # 1. Abstract
         abstract = await llm.complete(
-            f"{base_ctx}\nWrite a rigorous 200-word academic Abstract for this IEEE paper. Return only the abstract text.",
-            system="You are an expert academic researcher. Write concise, publication-ready prose.",
+            f"{base_ctx}\nWrite a rigorous academic abstract for this manuscript draft. Return only the abstract text.",
+            system="Write concise academic prose grounded in the materials provided.",
             json_mode=False,
         )
 
@@ -47,7 +51,7 @@ async def run_report_generation(
             ("1. Introduction", "Write a detailed Introduction (500-700 words) covering motivation, problem statement, research gaps, and key contributions. Cite relevant papers as [1], [2], etc.\n\nRelated Papers:\n" + related[:1800]),
             ("2. Related Work", "Write a comprehensive Related Work section (500-700 words) comparing prior approaches, their limitations, and how this work differs. Cite papers as [1], [2], etc.\n\nRelated Papers:\n" + related[:2500]),
             ("3. Methodology", "Write a thorough Methodology section (600-800 words) detailing system architecture, algorithms, mathematical/technical formulation, and workflow."),
-            ("4. Experimental Setup & Results", "Write a detailed Experimental Setup & Evaluation section (500-700 words) covering datasets, baselines, evaluation metrics, ablation studies, and expected/observed results."),
+            ("4. Experimental Setup & Results", "Describe the evaluation protocol and any supplied results. Label planned experiments and unmeasured outcomes explicitly."),
             ("5. Discussion & Limitations", "Write a critical Discussion & Limitations section (400-500 words) analyzing trade-offs, failure modes, threats to validity, and practical implications."),
             ("6. Conclusion & Future Work", "Write a strong Conclusion & Future Work section (300-400 words) summarizing contributions and concrete next steps."),
         ]
@@ -56,7 +60,7 @@ async def run_report_generation(
         for heading, instruction in section_specs:
             content = await llm.complete(
                 f"{base_ctx}\nSection: {heading}\n{instruction}\n\nReturn only the section prose (no heading).",
-                system="You are an expert IEEE researcher. Write detailed, rigorous academic prose.",
+                system="Write rigorous academic draft prose. Never present unmeasured outcomes as observed findings.",
                 json_mode=False,
             )
             sections.append({"heading": heading, "content": content.strip()})
@@ -102,6 +106,8 @@ def _postprocess_citations(report: Dict, papers: List[Dict]) -> Dict:
                 "title": paper.get("title", ""),
                 "venue": paper.get("source", ""),
                 "year": paper.get("year", ""),
+                "doi": paper.get("doi"),
+                "url": paper.get("url"),
             })
         report["references"] = refs
         valid_ids = {r["id"] for r in refs}
@@ -126,17 +132,9 @@ def _postprocess_citations(report: Dict, papers: List[Dict]) -> Dict:
         if "id" not in section and i < len(section_ids):
             section["id"] = section_ids[i]
 
-    # Ensure acknowledgements exists
-    if "acknowledgements" not in report:
-        report["acknowledgements"] = "The authors would like to thank the research community for their valuable contributions."
-
-    # Ensure affiliations and emails exist
-    authors = report.get("authors", ["Author"])
-    if "affiliations" not in report or not report["affiliations"]:
-        report["affiliations"] = ["Department of Computer Science, University, City, Country"]
-    if "emails" not in report or not report["emails"]:
-        report["emails"] = ["author@university.edu"]
-
+    for field in ("authors", "affiliations", "emails"):
+        report.setdefault(field, [])
+    report.setdefault("acknowledgements", "")
     return report
 
 

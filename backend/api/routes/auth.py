@@ -3,7 +3,8 @@ Authentication Routes: Register, Login, Refresh, Me
 """
 
 from fastapi import APIRouter, HTTPException, Depends, status, Request
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -15,7 +16,7 @@ from core.security import (
     decode_token,
     get_current_user,
 )
-from models.user import User
+from models.user import PublicationProfile, User
 
 router = APIRouter()
 
@@ -60,10 +61,18 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class PublicationDetails(BaseModel):
+    institution: str = Field("", max_length=200)
+    department: str = Field("", max_length=200)
+    publication_email: EmailStr | Literal[""] = ""
+    location: str = Field("", max_length=150)
+
+
 class UpdateProfileRequest(BaseModel):
     name: str | None = None
     skill_level: str | None = None
     interests: list | None = None
+    publication_profile: PublicationDetails | None = None
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -171,6 +180,11 @@ async def update_me(
         current_user.skill_level = body.skill_level
     if body.interests is not None:
         current_user.interests = body.interests
+    if body.publication_profile is not None:
+        profile = current_user.publication_profile or PublicationProfile(user_id=current_user.id)
+        for field, value in body.publication_profile.model_dump().items():
+            setattr(profile, field, value.strip())
+        current_user.publication_profile = profile
     db.commit()
     db.refresh(current_user)
     return _user_response(current_user)
@@ -179,12 +193,14 @@ async def update_me(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _user_response(user: User) -> dict:
+    profile = user.publication_profile
     return {
         "id": user.id,
         "email": user.email,
         "name": user.name,
         "skill_level": user.skill_level,
         "interests": user.interests or [],
+        "publication_profile": {field: getattr(profile, field) or "" for field in PublicationDetails.model_fields} if profile else None,
         "preferred_provider": user.preferred_provider,
         "preferred_model": user.preferred_model,
         "created_at": user.created_at.isoformat() if user.created_at else None,

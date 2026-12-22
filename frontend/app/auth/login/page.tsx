@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Brain, Eye, EyeOff, Loader2, Sparkles, ArrowRight } from 'lucide-react';
+import ReferenceArtwork from '@/components/ReferenceArtwork';
+import { Eye, EyeOff, Loader2, Sparkles, ArrowRight } from 'lucide-react';
 import { authAPI } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 
@@ -36,18 +37,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-primary)] p-4 relative overflow-hidden">
-      <div className="absolute inset-0 bg-mesh" />
-      <div className="absolute top-1/3 left-1/4 w-72 h-72 bg-emerald-500/10 rounded-full blur-[128px]" />
-      <div className="absolute bottom-1/3 right-1/4 w-72 h-72 bg-blue-500/10 rounded-full blur-[128px]" />
-
+    <div className="pine-wrap min-h-screen">
+      <header className="editorial-nav">
+        <Link href="/" className="editorial-wordmark">ResearchIDE</Link>
+        <Link href="/#how-it-works">Product</Link><Link href="/demo">Demo</Link><Link href="/projects">Projects</Link>
+        <a href="https://github.com/Tharungowdapr/Research-IDE#readme">Docs</a>
+      </header>
+      <div className="project-start-spread items-center py-10">
       <div className="relative z-10 w-full max-w-md">
-        <div className="flex flex-col items-center mb-8">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 shadow-lg shadow-emerald-600/20 mb-4">
-            <Brain size={28} className="text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-heading)' }}>Welcome back</h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">Sign in to ResearchIDE</p>
+        <div className="mb-6">
+          <h1 className="workspace-title">Sign in to ResearchIDE</h1>
+          <p className="mt-2 text-[var(--text-secondary)]">Continue your research and return to your projects.</p>
         </div>
 
         <div className="card border-[var(--border-light)]">
@@ -60,10 +60,11 @@ export default function LoginPage() {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              <label htmlFor="sign-in-email" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 Email Address
               </label>
               <input
+                id="sign-in-email"
                 type="email"
                 className="input"
                 placeholder="you@example.com"
@@ -75,11 +76,12 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              <label htmlFor="sign-in-password" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 Password
               </label>
               <div className="relative">
                 <input
+                  id="sign-in-password"
                   type={showPassword ? 'text' : 'password'}
                   className="input pr-10"
                   placeholder="••••••••"
@@ -89,6 +91,7 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors duration-200 cursor-pointer"
                 >
@@ -115,6 +118,8 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
+      </div>
+      <ReferenceArtwork variant="notebook" />
       </div>
     </div>
   );

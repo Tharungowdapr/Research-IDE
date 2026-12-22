@@ -6,8 +6,6 @@ ResearchIDE is a research workspace for turning a question into a reviewable man
 
 ## Research workflow
 
-The table describes the workflow design, including the local redesign. The deployed version may group steps differently.
-
 | Stage | What you do |
 |---|---|
 | Question | Define the problem and review the extracted scope and search terms. |
@@ -17,7 +15,7 @@ The table describes the workflow design, including the local redesign. The deplo
 | Manuscript | Write from existing notes or generate a draft. Add figures and choose a paper layout. |
 | Review | Check missing citations and empty sections, preview the actual PDF, and export a draft. |
 
-The six stages group 13 research steps. **PaperOrchestra** is an optional manuscript workflow with its own local worker. See [upstream project](https://github.com/google-research/paper-orchestra).
+The six stages group 13 research steps. **PaperOrchestra** is an optional manuscript workflow with its own local worker. See [local worker setup](backend/PAPER_ORCHESTRA.md).
 
 ## Run locally
 
@@ -68,7 +66,7 @@ See [CI](.github/workflows/ci.yml), [Docker Compose](docker-compose.yml), and [c
 |---|---|
 | [Interview preparation](docs/INTERVIEW_PREPARATION.md) | Demo order, likely questions, sample answers, and trade-offs |
 | [Architecture and request flow](docs/PROJECT_ARCHITECTURE.md) | Frontend event to API request, backend processing, storage, and file purposes |
-| [PaperOrchestra upstream](https://github.com/google-research/paper-orchestra) | Research pipeline and model configuration |
+| [PaperOrchestra setup](backend/PAPER_ORCHESTRA.md) | Optional Docker worker and model configuration |
 | [Earlier architecture notes](architecture.md) and [viva notes](viva-qa.md) | Prior design context and additional background |
 | [Changelog](CHANGELOG.md) | Project history |
 

@@ -1,7 +1,5 @@
 # ResearchIDE interview preparation
 
-> The redesigned stage navigation, publication profile, PDF page preview, and PaperOrchestra worker described here are local integration work. Check the branch you are demonstrating for feature availability.
-
 [README](../README.md) · [Architecture and file map](PROJECT_ARCHITECTURE.md)
 
 ## 30-second introduction

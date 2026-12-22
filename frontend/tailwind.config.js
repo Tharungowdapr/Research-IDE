@@ -1,3 +1,14 @@
+const pine = {
+  50: '#f5f4e9', 100: '#e8eddf', 200: '#dce5d2', 300: '#b5c8ae',
+  400: '#30614c', 500: '#295b47', 600: '#235845', 700: '#1c4a39',
+  800: '#173d30', 900: '#123327', 950: '#102d23',
+};
+const greenAccents = Object.fromEntries(
+  ['brand', 'emerald', 'green', 'blue', 'indigo', 'purple', 'violet', 'teal',
+   'cyan', 'pink', 'rose', 'orange', 'amber', 'yellow', 'lime', 'sky', 'red']
+    .map((name) => [name, pine]),
+);
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -7,20 +18,7 @@ module.exports = {
   ],
   theme: {
     extend: {
-      colors: {
-        brand: {
-          50: '#f0f4ff',
-          100: '#e0e9ff',
-          200: '#c7d7fe',
-          300: '#a5bafd',
-          400: '#818cf8',
-          500: '#6366f1',
-          600: '#4f46e5',
-          700: '#4338ca',
-          800: '#3730a3',
-          900: '#312e81',
-        },
-      },
+      colors: greenAccents,
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],

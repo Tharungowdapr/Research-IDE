@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  LayoutDashboard, FolderOpen, Plus, Settings, LogOut,
-  Brain, Cpu, ChevronRight, Search, Users, Activity,
+  LayoutDashboard, FolderOpen, Plus, LogOut,
+  Cpu, Users, Activity,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import clsx from 'clsx';
+import ResearchMark from '@/components/ResearchMark';
 
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -32,11 +33,9 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-60 border-r border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col z-40">
+    <aside className="workspace-sidebar fixed left-0 top-0 h-screen w-60 border-r border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col z-40">
       <div className="flex items-center gap-2.5 px-5 py-5 border-b border-[var(--border)]">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-lg shadow-emerald-600/20">
-          <Brain size={16} />
-        </div>
+        <ResearchMark />
         <span className="font-semibold text-[var(--text-primary)] text-sm" style={{ fontFamily: 'var(--font-heading)' }}>ResearchIDE</span>
       </div>
 

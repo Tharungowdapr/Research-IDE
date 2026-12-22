@@ -13,7 +13,7 @@ import time
 import logging
 import uuid
 
-from api.routes import auth, project, pipeline, agents, llm_config, export, zotero, plugins, system
+from api.routes import auth, project, pipeline, agents, llm_config, export, zotero, plugins, system, paper_orchestra
 from core.database import Base, engine
 from core.config import settings
 import models.project  # ensure UsageLog and all models are registered with Base
@@ -96,6 +96,7 @@ app.include_router(export.router, prefix="/api/export", tags=["Export"])
 app.include_router(zotero.router, prefix="/api/zotero", tags=["Zotero Integration"])
 app.include_router(plugins.router, prefix="/api/plugins", tags=["Plugin System"])
 app.include_router(system.router, prefix="/api/system", tags=["System Monitor"])
+app.include_router(paper_orchestra.router, prefix="/api/paper-orchestra", tags=["PaperOrchestra"])
 
 @app.get("/api/health", tags=["Health"])
 async def health_check():

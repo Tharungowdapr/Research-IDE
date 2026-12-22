@@ -1,7 +1,5 @@
 # ResearchIDE architecture and request flow
 
-> The redesigned stage navigation, publication profile, PDF page preview, and PaperOrchestra worker described here are local integration work. Check the branch you are demonstrating for feature availability.
-
 [README](../README.md) · [Interview preparation](INTERVIEW_PREPARATION.md) · [Swagger](https://research-ide-backend.onrender.com/api/docs)
 
 ## Architecture
@@ -41,7 +39,7 @@ The browser sends requests directly to FastAPI. `NEXT_PUBLIC_API_URL` supplies t
 | Save measured results | `POST /api/agents/upload-results` | The Results editor sends a replacement snapshot so deleted rows and cleared notes stay deleted. Older callers can still merge a patch. |
 | Generate, save, or revise a draft | `POST /api/agents/generate-report`, `/save-report`, or `/regenerate-section` | [Manuscript](<../frontend/app/(app)/projects/[id]/report/page.tsx>) calls the writer or saves edits. A revision preview returns proposed prose without replacing the saved draft. |
 | Review and export | `GET /api/agents/{id}/preview/pdf`, `/download/pdf`, or `/download/docx` | [Export service](../backend/services/export_service.py) builds the document. Preview rasterizes a requested page of the real PDF. Citation metadata and claim support are separate checks. |
-| Start PaperOrchestra | `GET /api/paper-orchestra/status`, `POST /api/paper-orchestra/{id}/run` | `Worker routes` check Docker, model configuration, and ownership, then run the upstream pipeline. Artifacts remain separate from the native editable draft. |
+| Start PaperOrchestra | `GET /api/paper-orchestra/status`, `POST /api/paper-orchestra/{id}/run` | [Worker routes](../backend/api/routes/paper_orchestra.py) check Docker, model configuration, and ownership, then run the upstream pipeline. Artifacts remain separate from the native editable draft. |
 | Open System Monitor | `GET /api/system/stream` | [System routes](../backend/api/routes/system.py) stream telemetry for the backend host. The values describe that host, which may be remote from the browser. |
 
 ### Example trace for a draft
@@ -50,14 +48,14 @@ The browser sends requests directly to FastAPI. `NEXT_PUBLIC_API_URL` supplies t
 2. `agentsAPI.generateReport` sends the project ID and layout to `POST /api/agents/generate-report`.
 3. The route checks ownership and loads the selected idea, papers, gaps, plan, intent, and any supplied results.
 4. [The writer](../backend/agents/writer/writer_agent.py) produces section text through [the configured model client](../backend/core/llm_client.py). The route adds publication metadata and saves an output with type `report`.
-5. Review reads that saved report. `ManuscriptPreflight` asks the backend to render the selected page and format. The exporter supplies both the downloadable PDF and the data for preview.
+5. Review reads that saved report. [ManuscriptPreflight](../frontend/components/ManuscriptPreflight.tsx) asks the backend to render the selected page and format. The exporter supplies both the downloadable PDF and the data for preview.
 
 ## File map
 
 | Location | Responsibility |
 |---|---|
 | [frontend/app](../frontend/app/) | Next.js page and layout entry points. `(app)` is a route group and does not appear in URLs. `[id]` is the project identifier. |
-| `researchStages.ts` | Maps six navigation groups to 13 existing project steps. |
+| [researchStages.ts](../frontend/lib/researchStages.ts) | Maps six navigation groups to 13 existing project steps. |
 | [frontend/components](../frontend/components/) | Shared manuscript format, preflight, paper comparison, chart-related UI, and other presentation components. |
 | [api.ts](../frontend/services/api.ts) and [useAuthStore.ts](../frontend/store/useAuthStore.ts) | Browser transport and persisted auth state. Auth failures are retried at most once per protected Axios request after a shared refresh. Sign-in errors stay on the form. |
 | [backend/main.py](../backend/main.py) | FastAPI entry point, router registration, CORS, error handling, health, and table initialization. |

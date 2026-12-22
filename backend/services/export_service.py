@@ -4,26 +4,159 @@ Document Export Utilities — DOCX, PDF (fpdf2), and PPTX generation for IEEE-fo
 
 import io
 import re
-from typing import Dict, List
+import base64
+import binascii
+import unicodedata
+from threading import Lock
+from typing import Dict
 from docx import Document
 from docx.shared import Pt, Cm, Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_SECTION
 from docx.oxml.ns import nsdecls
 from docx.oxml import parse_xml
+from docx.oxml.ns import qn
 
 
-def generate_docx(report: Dict) -> bytes:
-    """Generate IEEE-format DOCX from report dict."""
+PAPER_LAYOUTS = {"ieee", "journal", "apa"}
+DISPLAY_MATH = re.compile(r"\\\[([\s\S]*?)\\\]|\$\$([\s\S]*?)\$\$")
+INLINE_MATH = re.compile(r"\\\((.*?)\\\)|(?<!\$)\$([^$\n]+)\$(?!\$)")
+_math_lock = Lock()
+
+
+def _readable_math(expression):
+    from pylatexenc.latex2text import LatexNodes2Text
+
+    text = LatexNodes2Text().latex_to_text(expression).strip()
+    text = re.sub(r"[\U0001d400-\U0001d7ff]", lambda match: unicodedata.normalize("NFKC", match.group()), text)
+    return text.replace("⊙", " (elementwise product) ")
+
+
+def _plain_prose(text):
+    text = INLINE_MATH.sub(lambda match: _readable_math(match.group(1) or match.group(2)), text)
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda match: match.group(1) or match.group(2), text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
+    return re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", text)
+
+
+def _manuscript_blocks(content):
+    offset = 0
+    for match in DISPLAY_MATH.finditer(content):
+        prose = _plain_prose(content[offset:match.start()])
+        yield from ((paragraph.strip(), False) for paragraph in prose.split("\n\n") if paragraph.strip())
+        yield match.group(1) or match.group(2), True
+        offset = match.end()
+    prose = _plain_prose(content[offset:])
+    yield from ((paragraph.strip(), False) for paragraph in prose.split("\n\n") if paragraph.strip())
+
+
+def _equation_image(expression):
+    from PIL import Image
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.mathtext import math_to_image
+
+    expression = " ".join(expression.split())
+    if not expression or len(expression) > 1600:
+        return None
+    expression = re.sub(r"\\(?:big|Big|bigg|Bigg)[lr]?(?![a-zA-Z])", "", expression)
+    buffer = io.BytesIO()
+    try:
+        with _math_lock:
+            math_to_image(f"${expression}$", buffer, prop=FontProperties(size=12), dpi=160, format="png")
+        image_bytes = buffer.getvalue()
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            return image_bytes, image.width, image.height
+    except (ValueError, RuntimeError):
+        return None
+
+
+def paper_layout(report: Dict, selected: str | None = None) -> str:
+    layout = selected or report.get("paper_layout") or "ieee"
+    return layout if isinstance(layout, str) and layout in PAPER_LAYOUTS else "ieee"
+
+
+def _figure_section(sections):
+    return next(
+        (index for index, section in enumerate(sections)
+         if re.search(r"\b(methods?|methodology|experimental setup)\b", section.get("heading") or "", re.I)),
+        len(sections) - 1,
+    )
+
+
+def _reference_line(reference, index):
+    if not isinstance(reference, dict):
+        text = str(reference)
+        return text if re.match(r"^\[\d+\]", text) else f"[{index}] {text}"
+    authors = reference.get("authors")
+    if isinstance(authors, list):
+        authors = ", ".join(str(author) for author in authors)
+    venue = reference.get("venue") or ""
+    provider_names = {"openalex": "OpenAlex", "semantic_scholar": "Semantic Scholar", "paperswithcode": "Papers with Code"}
+    if str(venue).lower() in provider_names:
+        venue = f"Retrieved via {provider_names[str(venue).lower()]}"
+    title = reference.get("title")
+    pieces = [authors, f'"{title}"' if title else "", venue, reference.get("year")]
+    text = reference.get("citation") or ", ".join(str(piece) for piece in pieces if piece)
+    link = reference.get("doi") or reference.get("url")
+    if isinstance(link, str) and link and link not in text:
+        text += f". {link}"
+    return text if re.match(r"^\[\d+\]", text) else f"[{index}] {text}"
+
+
+def manuscript_figures(report: Dict):
+    """Validate embedded PNG/JPEG figures and yield their data and metadata."""
+    from PIL import Image, UnidentifiedImageError
+
+    figures = report.get("figures", [])
+    if not isinstance(figures, list) or len(figures) > 4:
+        raise ValueError("A manuscript can contain up to four figures.")
+    for figure in figures:
+        if not isinstance(figure, dict):
+            raise ValueError("Invalid figure.")
+        data_url = figure.get("data_url")
+        caption = figure.get("caption")
+        source = figure.get("source", "")
+        if not isinstance(caption, str) or not caption.strip() or len(caption) > 300 or not isinstance(source, str) or len(source) > 300:
+            raise ValueError("Each figure needs a caption of up to 300 characters.")
+        if not isinstance(data_url, str) or len(data_url) > 2_100_000:
+            raise ValueError("Each figure must be a PNG or JPEG under 1.5 MB.")
+        prefix, separator, encoded = data_url.partition(",")
+        if not separator or prefix not in {"data:image/png;base64", "data:image/jpeg;base64"}:
+            raise ValueError("Only PNG and JPEG figures are supported.")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+            if len(data) > 1_500_000:
+                raise ValueError("Each figure must be under 1.5 MB.")
+            with Image.open(io.BytesIO(data)) as image:
+                width, height = image.size
+                if image.format != ("PNG" if prefix.startswith("data:image/png") else "JPEG") or width * height > 12_000_000:
+                    raise ValueError("Figure format or dimensions are unsupported.")
+                image.verify()
+        except (binascii.Error, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+            raise ValueError("Could not read the figure image.") from error
+        yield data, width, height, caption.strip(), source.strip()
+
+
+def generate_docx(report: Dict, selected_layout: str | None = None) -> bytes:
+    """Generate an editable DOCX using the chosen manuscript layout."""
     doc = Document()
+    layout = paper_layout(report, selected_layout)
+    two_columns = layout == "ieee"
+    margin = 1.9 if two_columns else 2.54
+    body_size = 10 if two_columns else 12
 
     section = doc.sections[0]
     section.page_width = Cm(21)
     section.page_height = Cm(29.7)
     section.top_margin = Cm(1.9)
     section.bottom_margin = Cm(2.54)
-    section.left_margin = Cm(1.9)
-    section.right_margin = Cm(1.9)
+    section.left_margin = Cm(margin)
+    section.right_margin = Cm(margin)
+    if layout == "apa":
+        section.page_width = Inches(8.5)
+        section.page_height = Inches(11)
+        section.top_margin = Inches(1)
+        doc.styles["Normal"].paragraph_format.line_spacing = 2
 
     title_para = doc.add_paragraph()
     title_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -34,7 +167,7 @@ def generate_docx(report: Dict) -> bytes:
     title_run.font.size = Pt(24)
     title_run.font.name = "Times New Roman"
 
-    authors = report.get("authors", ["Author"])
+    authors = report.get("authors") or []
     authors_para = doc.add_paragraph()
     authors_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     authors_para.space_before = Pt(0)
@@ -73,7 +206,7 @@ def generate_docx(report: Dict) -> bytes:
     label_run.italic = True
     label_run.font.size = Pt(9)
     label_run.font.name = "Times New Roman"
-    abs_run = abs_label.add_run(report.get("abstract", ""))
+    abs_run = abs_label.add_run(_plain_prose(report.get("abstract") or ""))
     abs_run.font.size = Pt(9)
     abs_run.font.name = "Times New Roman"
 
@@ -81,7 +214,7 @@ def generate_docx(report: Dict) -> bytes:
     kw_para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     kw_para.space_before = Pt(0)
     kw_para.space_after = Pt(12)
-    kw_label = kw_para.add_run("Index Terms—")
+    kw_label = kw_para.add_run("Index Terms—" if two_columns else "Keywords—")
     kw_label.italic = True
     kw_label.font.size = Pt(9)
     kw_label.font.name = "Times New Roman"
@@ -89,18 +222,29 @@ def generate_docx(report: Dict) -> bytes:
     kw_text.font.size = Pt(9)
     kw_text.font.name = "Times New Roman"
 
-    new_section = doc.add_section(WD_SECTION.CONTINUOUS)
-    new_section.page_width = Cm(21)
-    new_section.page_height = Cm(29.7)
-    new_section.top_margin = Cm(1.9)
-    new_section.bottom_margin = Cm(2.54)
-    new_section.left_margin = Cm(1.9)
-    new_section.right_margin = Cm(1.9)
-    sect_pr = new_section._sectPr
-    cols_xml = f'<w:cols {nsdecls("w")} w:num="2" w:space="720"/>'
-    sect_pr.append(parse_xml(cols_xml))
+    if two_columns:
+        sect_pr = doc.add_section(WD_SECTION.CONTINUOUS)._sectPr
+        cols = sect_pr.find(qn("w:cols"))
+        if cols is None:
+            cols = parse_xml(f'<w:cols {nsdecls("w")}/>')
+            sect_pr.append(cols)
+        cols.set(qn("w:num"), "2")
+        cols.set(qn("w:space"), "450")
 
-    for sec in report.get("sections", []):
+    def add_figures():
+        for index, (data, width, height, caption, source) in enumerate(manuscript_figures(report), 1):
+            size = min(8.0 if two_columns else 15.0, 9.0 * width / height)
+            doc.add_picture(io.BytesIO(data), width=Cm(size))
+            picture = doc.paragraphs[-1]
+            picture.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            picture.paragraph_format.keep_with_next = True
+            doc.add_paragraph(f"Figure {index}. {caption}" + (f" Source: {source}" if source else ""))
+
+    sections = report.get("sections", [])
+    figure_section = _figure_section(sections)
+    if figure_section < 0:
+        add_figures()
+    for section_index, sec in enumerate(sections):
         heading = sec.get("heading", "")
         content = sec.get("content", "")
 
@@ -108,20 +252,30 @@ def generate_docx(report: Dict) -> bytes:
         h_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
         h_para.space_before = Pt(12)
         h_para.space_after = Pt(6)
-        h_run = h_para.add_run(heading.upper())
+        h_run = h_para.add_run(heading.upper() if two_columns else heading)
         h_run.bold = True
-        h_run.font.size = Pt(10)
+        h_run.font.size = Pt(body_size)
         h_run.font.name = "Times New Roman"
 
-        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
-        for para_text in paragraphs:
+        for para_text, is_equation in _manuscript_blocks(content):
+            equation = _equation_image(para_text) if is_equation else None
+            if equation:
+                data, width, _ = equation
+                doc.add_picture(io.BytesIO(data), width=Cm(min(8.0 if two_columns else 15.0, width * 2.54 / 160)))
+                doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                continue
+            if is_equation:
+                para_text = _readable_math(para_text)
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
             p.space_before = Pt(0)
             p.space_after = Pt(6)
             run = p.add_run(para_text)
-            run.font.size = Pt(10)
+            run.font.size = Pt(body_size)
             run.font.name = "Times New Roman"
+
+        if section_index == figure_section:
+            add_figures()
 
     ack = report.get("acknowledgements", "")
     if ack:
@@ -151,19 +305,11 @@ def generate_docx(report: Dict) -> bytes:
         ref_hr.font.size = Pt(10)
         ref_hr.font.name = "Times New Roman"
 
-        for ref in refs:
+        for index, ref in enumerate(refs, 1):
             ref_p = doc.add_paragraph()
             ref_p.space_before = Pt(0)
             ref_p.space_after = Pt(3)
-            if isinstance(ref, dict):
-                ref_id = ref.get("id", "")
-                authors_str = ref.get("authors", "Unknown")
-                title_str = ref.get("title", "")
-                venue = ref.get("venue", "")
-                year = ref.get("year", "")
-                ref_text = f"[{ref_id}] {authors_str}, \"{title_str},\" {venue}, {year}."
-            else:
-                ref_text = str(ref)
+            ref_text = _reference_line(ref, index)
             run = ref_p.add_run(ref_text)
             run.font.size = Pt(8)
             run.font.name = "Times New Roman"
@@ -182,7 +328,7 @@ def _sanitize_pdf(text: str) -> str:
         "\u2014": " -- ", "\u2013": " - ", "\u2018": "'", "\u2019": "'",
         "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u2022": "*",
         "\u00a0": " ", "\u2192": "->", "\u2190": "<-", "\u2264": "<=",
-        "\u2265": ">=", "\u00d7": "x", "\u00f7": "/",
+        "\u2265": ">=", "\u00d7": "x", "\u00f7": "/", "\u2208": " in ",
     }
     for old, new in replacements.items():
         text = text.replace(old, new)
@@ -203,50 +349,24 @@ def _latin1_safe(text: str) -> str:
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
-def generate_pdf(report: Dict) -> bytes:
-    """Generate a proper IEEE-format two-column PDF with Times New Roman."""
+def generate_pdf(report: Dict, selected_layout: str | None = None) -> bytes:
+    """Render a manuscript using the selected PDF layout."""
     from fpdf import FPDF
+    from fpdf.enums import MethodReturnValue
     import os
 
     # ── IEEE layout constants (A4 in mm) ──
-    PAGE_W = 210
-    PAGE_H = 297
-    MARGIN_L = 15
-    MARGIN_R = 15
-    MARGIN_TOP = 15
-    MARGIN_BOT = 15
+    layout = paper_layout(report, selected_layout)
+    column_count = 2 if layout == "ieee" else 1
+    PAGE_W, PAGE_H = (215.9, 279.4) if layout == "apa" else (210, 297)
+    MARGIN_L = MARGIN_R = MARGIN_TOP = MARGIN_BOT = 15 if column_count == 2 else 25.4
     COL_GAP = 8
-    COL_W = (PAGE_W - MARGIN_L - MARGIN_R - COL_GAP) / 2  # ~86mm each
+    COL_W = (PAGE_W - MARGIN_L - MARGIN_R - (column_count - 1) * COL_GAP) / column_count
     BODY_TOP = MARGIN_TOP  # updated after header
 
-    pdf = FPDF(orientation='P', unit='mm', format='A4')
+    pdf = FPDF(orientation='P', unit='mm', format=(PAGE_W, PAGE_H))
     pdf.set_auto_page_break(auto=False)
     pdf.set_margins(MARGIN_L, MARGIN_TOP, MARGIN_R)
-
-    # Sanitize report text for Latin-1 built-in Times font
-    report = {
-        **report,
-        "title": _latin1_safe(report.get("title", "")),
-        "abstract": _latin1_safe(report.get("abstract", "")),
-        "sections": [
-            {
-                **s,
-                "heading": _latin1_safe(s.get("heading", "")),
-                "content": _latin1_safe(s.get("content", "")),
-            }
-            for s in report.get("sections", [])
-        ],
-        "references": [
-            {
-                **r,
-                "citation": _latin1_safe(r.get("citation", "")),
-                "title": _latin1_safe(r.get("title", "")),
-            }
-            if isinstance(r, dict)
-            else _latin1_safe(str(r))
-            for r in report.get("references", [])
-        ],
-    }
 
     # Register Times New Roman TTF — cross-platform
     tnr_font_name = "Times"  # fallback: fpdf2 built-in serif font
@@ -273,6 +393,15 @@ def generate_pdf(report: Dict) -> bytes:
                 pdf.add_font("TNR", style, os.path.join(font_dir, fname))
             break
 
+    def safe_text(text: str):
+        clean = _sanitize_pdf(text)
+        if tnr_font_name == "TNR":
+            return clean
+        replacements = {"κ": "kappa", "α": "alpha", "β": "beta", "λ": "lambda", "σ": "sigma", "ρ": "rho"}
+        for symbol, spelling in replacements.items():
+            clean = clean.replace(symbol, spelling)
+        return _latin1_safe(clean)
+
     def _col_x(col: int) -> float:
         return MARGIN_L + col * (COL_W + COL_GAP)
 
@@ -286,12 +415,12 @@ def generate_pdf(report: Dict) -> bytes:
         # Title
         pdf.set_font(tnr_font_name, "B", 24)
         pdf.set_x(MARGIN_L)
-        pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 10, _sanitize_pdf(
+        pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 10, safe_text(
             report.get("title", "Research Paper")), align="C")
         pdf.ln(6)
 
         # Authors with affiliation markers
-        authors = report.get("authors", ["Author"])
+        authors = report.get("authors") or []
         affiliations = report.get("affiliations", [])
         emails = report.get("emails", [])
 
@@ -302,11 +431,12 @@ def generate_pdf(report: Dict) -> bytes:
             if i > 0:
                 author_line += ",  "
             sup = sup_digits[i] if i < len(sup_digits) and len(authors) > 1 else ""
-            author_line += f"{_sanitize_pdf(name)}{sup}"
+            author_line += safe_text(f"{name}{sup}")
         pdf.set_font(tnr_font_name, "I", 11)
         pdf.set_x(MARGIN_L)
-        pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 6, author_line, align="C")
-        pdf.ln(2)
+        if author_line:
+            pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 6, author_line, align="C")
+            pdf.ln(2)
 
         # Affiliations
         if affiliations:
@@ -316,39 +446,34 @@ def generate_pdf(report: Dict) -> bytes:
                 pdf.set_font(tnr_font_name, "", 9)
                 pdf.set_x(MARGIN_L)
                 pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 4.5,
-                               f"{marker}{_sanitize_pdf(aff)}", align="C")
+                               safe_text(f"{marker}{aff}"), align="C")
             pdf.ln(1)
 
         # Emails
         if emails:
-            email_str = ", ".join(_sanitize_pdf(e) for e in emails)
+            email_str = ", ".join(safe_text(e) for e in emails)
             pdf.set_font(tnr_font_name, "I", 8)
             pdf.set_x(MARGIN_L)
-            pdf.cell(PAGE_W - MARGIN_L - MARGIN_R, 4, f"Corresponding author: {email_str}",
-                     align="C", new_x="LMARGIN", new_y="NEXT")
+            pdf.multi_cell(PAGE_W - MARGIN_L - MARGIN_R, 4, f"Corresponding author: {email_str}",
+                           align="C", new_x="LMARGIN", new_y="NEXT")
             pdf.ln(3)
 
         # Abstract
         pdf.set_font(tnr_font_name, "B", 9)
         pdf.set_x(MARGIN_L)
-        abs_label_w = pdf.get_string_width("Abstract - ") + 2
-        pdf.cell(abs_label_w, 5, "Abstract - ", new_x="END", new_y="TOP")
-        pdf.set_font(tnr_font_name, "", 9)
-        remaining_w = PAGE_W - MARGIN_L - MARGIN_R - abs_label_w
-        pdf.multi_cell(remaining_w, 4.5, _sanitize_pdf(
-            report.get("abstract", "")), align="J")
-        pdf.ln(2)
+        if report.get("abstract"):
+            pdf.cell(0, 5, "Abstract", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font(tnr_font_name, "", 9 if column_count == 2 else 11)
+            pdf.multi_cell(0, 4.5, safe_text(_plain_prose(report["abstract"])), align="L", new_x="LMARGIN")
+            pdf.ln(2)
 
         # Index Terms
         keywords = report.get("keywords", [])
         if keywords:
             pdf.set_font(tnr_font_name, "B", 9)
             pdf.set_x(MARGIN_L)
-            kw_label_w = pdf.get_string_width("Index Terms - ") + 2
-            pdf.cell(kw_label_w, 5, "Index Terms - ", new_x="END", new_y="TOP")
-            pdf.set_font(tnr_font_name, "I", 9)
-            remaining_w = PAGE_W - MARGIN_L - MARGIN_R - kw_label_w
-            pdf.multi_cell(remaining_w, 5, _sanitize_pdf(", ".join(keywords)), align="L")
+            keyword_label = "Index terms" if column_count == 2 else "Keywords"
+            pdf.multi_cell(0, 5, safe_text(f"{keyword_label}: {', '.join(keywords)}"), align="L", new_x="LMARGIN")
             pdf.ln(2)
 
         # Horizontal rule
@@ -367,7 +492,7 @@ def generate_pdf(report: Dict) -> bytes:
 
     def _switch_col():
         nonlocal active_col
-        if active_col == 0:
+        if active_col + 1 < column_count:
             active_col = 1
             pdf.set_y(col_y[1])
             pdf.set_x(_col_x(1))
@@ -388,20 +513,8 @@ def generate_pdf(report: Dict) -> bytes:
     def _word_wrap(text: str, font_style: str, font_size: float) -> list:
         """Manually word-wrap text into lines that fit within COL_W."""
         pdf.set_font(tnr_font_name, font_style, font_size)
-        words = _sanitize_pdf(text).split()
-        lines = []
-        current = ""
-        for word in words:
-            test = f"{current} {word}".strip() if current else word
-            if pdf.get_string_width(test) <= COL_W:
-                current = test
-            else:
-                if current:
-                    lines.append(current)
-                current = word
-        if current:
-            lines.append(current)
-        return lines if lines else [""]
+        pdf.set_x(_col_x(active_col))
+        return pdf.multi_cell(COL_W, 4.5, safe_text(text), dry_run=True, output=MethodReturnValue.LINES)
 
     def _col_write_line(line: str, font_style: str, font_size: float,
                         align: str = "L", line_h: float = 4.5):
@@ -424,9 +537,9 @@ def generate_pdf(report: Dict) -> bytes:
 
     def _col_heading(numeral: str, title: str):
         """Write an IEEE section heading within the column."""
-        full = f"{numeral} {_sanitize_pdf(title.upper())}"
+        full = f"{numeral}. {_sanitize_pdf(title.upper())}" if column_count == 2 else _sanitize_pdf(title)
         _check_space(12)
-        _col_write_line(full, "B", 10, "L", 6)
+        _col_multi_cell(full, "B", 10 if column_count == 2 else 12, "L", 6)
         pdf.ln(1)
         col_y[active_col] = pdf.get_y()
 
@@ -442,6 +555,22 @@ def generate_pdf(report: Dict) -> bytes:
     numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
                 "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"]
 
+    def add_figures():
+        for index, (data, width, height, caption, source) in enumerate(manuscript_figures(report), 1):
+            image_width = min(COL_W - 2, 70 * width / height)
+            image_height = image_width * height / width
+            caption_text = f"Figure {index}. {caption}" + (f" Source: {source}" if source else "")
+            caption_lines = _word_wrap(caption_text, "", 9)
+            _check_space(image_height + 5 + len(caption_lines) * 4)
+            y = pdf.get_y()
+            pdf.image(io.BytesIO(data), x=_col_x(active_col) + (COL_W - image_width) / 2, y=y, w=image_width, h=image_height)
+            pdf.set_y(y + image_height + 2)
+            _col_multi_cell(caption_text, font_size=9, line_h=4)
+            pdf.ln(3)
+
+    figure_section = _figure_section(sections)
+    if figure_section < 0:
+        add_figures()
     for i, sec in enumerate(sections):
         heading = sec.get("heading", "")
         content = sec.get("content", "")
@@ -457,11 +586,26 @@ def generate_pdf(report: Dict) -> bytes:
             else:
                 _col_heading(numeral, heading)
 
-        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
-        for para_text in paragraphs:
-            _col_multi_cell(para_text)
+        for para_text, is_equation in _manuscript_blocks(content):
+            equation = _equation_image(para_text) if is_equation else None
+            if equation:
+                data, width, height = equation
+                w = min(COL_W - 2, width * 25.4 / 160)
+                h = w * height / width
+                _check_space(h + 4)
+                y = pdf.get_y()
+                pdf.image(io.BytesIO(data), x=_col_x(active_col) + (COL_W - w) / 2, y=y, w=w, h=h)
+                pdf.set_y(y + h + 4)
+                continue
+            if is_equation:
+                para_text = _readable_math(para_text)
+            _col_multi_cell(para_text, font_size=10 if column_count == 2 else 12,
+                            line_h=8 if layout == "apa" else 4.8)
             pdf.ln(2.5)
             col_y[active_col] = pdf.get_y()
+
+        if i == figure_section:
+            add_figures()
 
     # ── Acknowledgements ──
     ack = report.get("acknowledgements", "")
@@ -481,16 +625,8 @@ def generate_pdf(report: Dict) -> bytes:
         pdf.ln(1)
         col_y[active_col] = pdf.get_y()
 
-        for ref in refs:
-            if isinstance(ref, dict):
-                ref_id = ref.get("id", "")
-                authors_str = ref.get("authors", "Unknown")
-                title_str = ref.get("title", "")
-                venue = ref.get("venue", "")
-                year = ref.get("year", "")
-                ref_text = f"[{ref_id}] {authors_str}, \"{title_str},\" {venue}, {year}."
-            else:
-                ref_text = str(ref)
+        for index, ref in enumerate(refs, 1):
+            ref_text = _reference_line(ref, index)
             _col_multi_cell(ref_text, font_size=8, line_h=3.8)
             pdf.ln(0.8)
             col_y[active_col] = pdf.get_y()

@@ -2,99 +2,73 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Plus, FolderOpen, Trash2, ChevronRight, Clock, Loader2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { projectsAPI } from '@/services/api';
-import { formatDistanceToNow } from 'date-fns';
+import { researchStages } from '@/lib/researchStages';
 
-const STAGE_LABELS: Record<string, string> = {
-  analysis: 'NLP Analysis', papers: 'Literature Review', gaps: 'Research Gap',
-  ideas: 'Research Ideas', objectives: 'Objectives', planner: 'Methodology', data: 'Data Pipeline',
-  code: 'Implementation', experiments: 'Experiments', results: 'Results Analysis',
-  guide: 'Research Guide', report: 'Paper Writing', publish: 'Review & Publish',
-  input: 'Input',
-};
-
-const STAGE_MAP: Record<string, string> = {
-  input: 'analysis', ideas: 'ideas',
-};
+type Project = { id: string; title: string; input_text?: string; current_stage?: string; updated_at?: string };
 
 export default function ProjectsPage() {
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>();
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState<string>();
 
   useEffect(() => {
-    projectsAPI.list().then(setProjects).finally(() => setLoading(false));
+    projectsAPI.list().then(setProjects).catch(() => setError('Could not load projects.'));
   }, []);
 
-  const handleDelete = async (projectId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    if (!confirm('Delete this project?')) return;
-    setDeleting(projectId);
+  const deleteProject = async (project: Project) => {
+    if (!confirm(`Delete “${project.title}”?`)) return;
+    setDeleting(project.id);
+    setError('');
     try {
-      await projectsAPI.delete(projectId);
-      setProjects((prev) => prev.filter((p) => p.id !== projectId));
-    } catch (e) {
-      console.error(e);
+      await projectsAPI.delete(project.id);
+      setProjects((current) => current?.filter((item) => item.id !== project.id));
+    } catch {
+      setError('The project could not be deleted.');
     } finally {
-      setDeleting(null);
+      setDeleting(undefined);
     }
   };
 
-  if (loading) return <div className="p-8 flex justify-center"><Loader2 className="animate-spin text-brand-400" /></div>;
+  const term = query.trim().toLowerCase();
+  const filtered = projects?.filter((project) => `${project.title} ${project.input_text || ''}`.toLowerCase().includes(term));
 
   return (
-    <div className="p-8 max-w-4xl mx-auto">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">Projects</h1>
-        <Link href="/projects/new" className="btn-primary">
-          <Plus size={14} /> New Project
-        </Link>
-      </div>
-
-      {projects.length === 0 ? (
-        <div className="card text-center py-16">
-          <FolderOpen size={32} className="mx-auto mb-3 text-[var(--text-muted)]" />
-          <p className="text-sm text-[var(--text-secondary)]">No projects yet</p>
-          <Link href="/projects/new" className="btn-primary mt-4 inline-flex">
-            <Plus size={14} /> Create first project
-          </Link>
-        </div>
+    <div className="workspace-content mx-auto max-w-7xl">
+      <header className="pine-rule flex flex-wrap items-center justify-between gap-4 pb-4">
+        <div><h1 className="workspace-title">Projects</h1><p className="mt-1 text-[var(--text-secondary)]">Find, resume, or manage your research projects.</p></div>
+        <Link href="/projects/new" className="btn-primary"><Plus size={16} /> New project</Link>
+      </header>
+      {error && <p className="settings-notice mt-4" role="alert">{error}</p>}
+      {projects === undefined ? !error && <p className="mt-4" role="status">Loading projects…</p> : projects.length === 0 ? (
+        <p className="mt-5">Your research projects will appear here.</p>
       ) : (
-        <div className="space-y-3">
-          {projects.map((project) => (
-            <Link
-              key={project.id}
-              href={`/projects/${project.id}/${STAGE_MAP[project.current_stage] || project.current_stage || 'analysis'}`}
-              className="card flex items-center gap-4 hover:border-brand-500/30 hover:bg-[var(--bg-hover)] transition-all cursor-pointer group"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-600/10 flex-shrink-0">
-                <FolderOpen size={16} className="text-brand-400" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm text-[var(--text-primary)] truncate">{project.title}</p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-1">{project.input_text}</p>
-                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="badge-blue">{STAGE_LABELS[STAGE_MAP[project.current_stage] || project.current_stage] || project.current_stage}</span>
-                  <span className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
-                    <Clock size={10} />
-                    {formatDistanceToNow(new Date(project.updated_at), { addSuffix: true })}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <button
-                  onClick={(e) => handleDelete(project.id, e)}
-                  className="p-1.5 text-[var(--text-muted)] hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
-                  disabled={deleting === project.id}
-                >
-                  {deleting === project.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                </button>
-                <ChevronRight size={14} className="text-[var(--text-muted)] group-hover:text-brand-400 transition-colors" />
-              </div>
-            </Link>
-          ))}
-        </div>
+        <>
+          <label className="my-4 block max-w-sm font-semibold">Find a project
+            <input type="search" className="input mt-2" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          {!filtered?.length ? <p>No projects match your search.</p> : (
+            <div className="overflow-x-auto">
+              <table className="review-table text-left text-sm">
+                <thead><tr><th scope="col">Project</th><th scope="col">Stage</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+                <tbody>{filtered.map((project) => (
+                  <tr key={project.id}>
+                    <th scope="row">
+                      <Link className="underline underline-offset-2" href={`/projects/${project.id}`}>{project.title}</Link>
+                      {project.input_text && <p className="mt-1 max-w-prose font-normal text-[var(--text-secondary)]">{project.input_text}</p>}
+                    </th>
+                    <td>{researchStages.find((stage) => stage.steps.some((step) => step.key === project.current_stage))?.label || 'Question'}</td>
+                    <td className="whitespace-nowrap">{project.updated_at ? new Date(project.updated_at).toLocaleDateString() : '—'}</td>
+                    <td><button className="btn-ghost-destructive" type="button" disabled={Boolean(deleting)} onClick={() => deleteProject(project)}
+                      aria-label={`Delete ${project.title}`}><Trash2 size={15} />{deleting === project.id ? 'Deleting…' : 'Delete'}</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

@@ -1,21 +1,34 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { FileText, Download, Loader2, BookOpen, Tag, ChevronDown, AlertCircle, ArrowRight, Save, CheckCircle2, Pencil, X, Plus, Trash2 } from 'lucide-react';
+import { FileText, Download, Loader2, Tag, AlertCircle, ArrowRight, Save, CheckCircle2, Pencil, X, Plus, Trash2 } from 'lucide-react';
 import { projectsAPI, agentsAPI } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
+import { CitationReview, type EvidencePaper } from '@/components/ResearchEvidence';
+import { ManuscriptFigures, PaperLayoutSelect, type ManuscriptFigure, type PaperLayout } from '@/components/ManuscriptFormat';
+
+function referenceText(reference: any): string {
+  if (!reference || typeof reference !== 'object') return String(reference ?? '');
+  return reference.citation || [reference.authors, reference.title, reference.venue, reference.year].filter(Boolean).join('. ');
+}
 
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [report, setReport] = useState<any>(null);
+  const [projectTitle, setProjectTitle] = useState('');
+  const [researchNotes, setResearchNotes] = useState('');
+  const [projectPapers, setProjectPapers] = useState<EvidencePaper[]>([]);
+  const [layout, setLayout] = useState<PaperLayout>('ieee');
+  const [figures, setFigures] = useState<ManuscriptFigure[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
-  const [activeSection, setActiveSection] = useState(0);
-  const [showToc, setShowToc] = useState(false);
-  const [downloading, setDownloading] = useState<'docx' | 'pdf' | 'md' | null>(null);
+  const [downloading, setDownloading] = useState<'docx' | 'pdf' | 'md' | 'latex' | null>(null);
+  const [revision, setRevision] = useState<{ heading: string; suggestion: string } | null>(null);
+  const [revising, setRevising] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editAuthors, setEditAuthors] = useState<string[]>([]);
@@ -27,23 +40,25 @@ export default function ReportPage() {
   const [editEmails, setEditEmails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const tocRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     (async () => {
       try {
         const p = await projectsAPI.get(id);
+        setProjectTitle(p.title || '');
+        setProjectPapers(p.outputs?.papers?.papers || []);
         if (p.outputs?.report) {
           const r = p.outputs.report;
+          setLayout(r.paper_layout || 'ieee');
+          setFigures(Array.isArray(r.figures) ? r.figures : []);
+          setResearchNotes(typeof r.research_notes === 'string' ? r.research_notes : '');
           setReport(r);
           setEditTitle(r.title || '');
           setEditAuthors(Array.isArray(r.authors) ? [...r.authors] : []);
           setEditAbstract(r.abstract || '');
           setEditKeywords(Array.isArray(r.keywords) ? [...r.keywords] : []);
           setEditSections((r.sections || []).map((s: any) => ({ heading: s.heading || '', content: s.content || '' })));
-          setEditReferences((r.references || []).map((ref: any) =>
-            typeof ref === 'object' ? `${ref.authors}, "${ref.title}," ${ref.venue}, ${ref.year}.` : String(ref)
-          ));
+          setEditReferences((r.references || []).map(referenceText));
           setEditAffiliations(Array.isArray(r.affiliations) ? [...r.affiliations] : []);
           setEditEmails(Array.isArray(r.emails) ? [...r.emails] : []);
         }
@@ -59,16 +74,14 @@ export default function ReportPage() {
     setGenerating(true);
     setError('');
     try {
-      const r = await agentsAPI.generateReport(id);
+      const r = await agentsAPI.generateReport(id, layout);
       setReport(r.report);
       setEditTitle(r.report.title || '');
       setEditAuthors(Array.isArray(r.report.authors) ? [...r.report.authors] : []);
       setEditAbstract(r.report.abstract || '');
       setEditKeywords(Array.isArray(r.report.keywords) ? [...r.report.keywords] : []);
       setEditSections((r.report.sections || []).map((s: any) => ({ heading: s.heading || '', content: s.content || '' })));
-      setEditReferences((r.report.references || []).map((ref: any) =>
-        typeof ref === 'object' ? `${ref.authors}, "${ref.title}," ${ref.venue}, ${ref.year}.` : String(ref)
-      ));
+      setEditReferences((r.report.references || []).map(referenceText));
       setEditAffiliations(Array.isArray(r.report.affiliations) ? [...r.report.affiliations] : []);
       setEditEmails(Array.isArray(r.report.emails) ? [...r.report.emails] : []);
     } catch (e: any) {
@@ -78,11 +91,19 @@ export default function ReportPage() {
   };
 
   const handleSaveEdits = async () => {
+    if (figures.some((figure) => !figure.caption.trim())) {
+      setError('Add a caption to every figure before saving.');
+      return;
+    }
     setSaving(true);
     setError('');
     setSaved(false);
     try {
       const updatedReport = {
+        ...report,
+        research_notes: researchNotes,
+        paper_layout: layout,
+        figures,
         title: editTitle,
         authors: editAuthors.filter(a => a.trim()),
         affiliations: editAffiliations.filter(a => a.trim()),
@@ -90,7 +111,11 @@ export default function ReportPage() {
         abstract: editAbstract,
         keywords: editKeywords.filter(k => k.trim()),
         sections: editSections.filter(s => s.heading.trim() || s.content.trim()),
-        references: editReferences.filter(r => r.trim()),
+        references: editReferences.flatMap((text, index) => {
+          if (!text.trim()) return [];
+          const original = report?.references?.[index];
+          return [original && referenceText(original) === text ? original : text.trim()];
+        }),
       };
       await agentsAPI.saveReport(id, updatedReport);
       setReport(updatedReport);
@@ -104,7 +129,37 @@ export default function ReportPage() {
     }
   };
 
-  const handleDownload = async (format: 'docx' | 'pdf' | 'md') => {
+  const startFromNotes = () => {
+    const user = useAuthStore.getState().user;
+    const profile = user?.publication_profile;
+    const affiliation = [profile?.department, profile?.institution, profile?.location].filter(Boolean).join(', ');
+    setEditAuthors(user?.name ? [user.name] : []);
+    setEditAffiliations(affiliation ? [affiliation] : []);
+    setEditEmails(profile?.publication_email ? [profile.publication_email] : []);
+    setEditTitle(projectTitle);
+    setEditSections(['Introduction', 'Methods', 'Results', 'Discussion'].map((heading) => ({
+      heading,
+      content: '',
+    })));
+    setReport({ title: projectTitle, sections: [], references: [] });
+    setEditing(true);
+  };
+
+  const previewRevision = async (heading: string) => {
+    setRevising(true);
+    setRevision(null);
+    setError('');
+    try {
+      const { suggestion } = await agentsAPI.previewSectionRevision(id, heading);
+      setRevision({ heading, suggestion });
+    } catch (e: any) {
+      setError(e.response?.data?.detail || 'Could not propose a section revision.');
+    } finally {
+      setRevising(false);
+    }
+  };
+
+  const handleDownload = async (format: 'docx' | 'pdf' | 'md' | 'latex') => {
     if (!report) return;
 
     if (format === 'md') {
@@ -137,7 +192,7 @@ export default function ReportPage() {
     try {
       const accessToken = useAuthStore.getState().accessToken;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-      const url = `${apiUrl}/api/agents/${id}/download/${format}`;
+      const url = `${apiUrl}/api/agents/${id}/download/${format}?layout=${layout}`;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 30000);
       const response = await fetch(url, {
@@ -153,7 +208,7 @@ export default function ReportPage() {
       const objectUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objectUrl;
-      a.download = `research_paper.${format}`;
+      a.download = `research_paper.${format === 'latex' ? 'tex' : format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -172,7 +227,7 @@ export default function ReportPage() {
     const parts = content.split(/(\[\d+\])/);
     return parts.map((part, i) =>
       /^\[\d+\]$/.test(part)
-        ? <sup key={i} className="text-brand-400 text-xs cursor-pointer hover:underline">{part}</sup>
+        ? <sup key={i} className="text-brand-400 text-xs"><a className="underline" href="#citation-verification">{part}</a></sup>
         : <span key={i}>{part}</span>
     );
   };
@@ -201,11 +256,16 @@ export default function ReportPage() {
 
   if (!report) {
     return (
-      <div className="p-8 max-w-6xl mx-auto">
+      <div className="workspace-content max-w-7xl mx-auto">
         {error && <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400 flex items-center gap-2"><AlertCircle size={14} /> {String(error)}</div>}
-        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+        <div className="pine-panel flex flex-col items-start gap-4 p-6">
           <FileText size={32} className="text-[var(--text-muted)]" />
-          <p className="text-sm text-[var(--text-secondary)]">No research paper generated yet.</p>
+          <h1 className="text-2xl font-bold">Manuscript workspace</h1>
+          <p className="text-sm text-[var(--text-secondary)]">Generate a draft from this project, or start with your own notes and experiment logs.</p>
+          <PaperLayoutSelect value={layout} onChange={setLayout} />
+          <Link className="underline underline-offset-2 text-sm" href={`/projects/${id}/ideas`}>Select a research idea for AI drafting</Link>
+          <button type="button" onClick={startFromNotes} disabled={generating} className="btn-secondary">Start from existing research</button>
+          <Link className="btn-secondary" href={`/projects/${id}/orchestra`}>Draft with PaperOrchestra</Link>
           <button onClick={handleGenerate} disabled={generating} className="btn-primary">
             {generating ? <><Loader2 size={14} className="animate-spin" /> Generating...</> : 'Generate Report'}
           </button>
@@ -228,22 +288,14 @@ export default function ReportPage() {
 
   const sections = displayReport.sections || [];
   const references = displayReport.references || [];
-  const tocItems = ['Abstract', ...sections.map((s: any) => s.heading)];
-  if (references.length > 0) tocItems.push('References');
-
-  const scrollToSection = (index: number) => {
-    setActiveSection(index);
-    setShowToc(false);
-    const el = document.getElementById(`section-${index}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
 
   return (
-    <div className="p-8 max-w-6xl mx-auto">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="workspace-content max-w-7xl mx-auto">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-[var(--text-primary)]">Research Paper</h1>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">Step 12 of 13 — {editing ? 'Editing mode' : 'Complete'}</p>
+          <h1 className="workspace-title">Manuscript</h1>
+          <p className="mt-1">{projectTitle}</p>
+          {editing && <p className="text-sm text-[var(--text-muted)]">Editing draft</p>}
         </div>
         <div className="flex items-center gap-2">
           {editing ? (
@@ -255,7 +307,11 @@ export default function ReportPage() {
                     <Save size={14} />}
                 {saved ? 'Saved!' : saving ? 'Saving...' : 'Save Edits'}
               </button>
-              <button onClick={() => setEditing(false)}
+              <button onClick={() => {
+                setLayout(report.paper_layout || 'ieee');
+                setFigures(report.figures || []);
+                setEditing(false);
+              }}
                 className="btn-ghost text-xs flex items-center gap-1">
                 <X size={13} /> Cancel
               </button>
@@ -266,6 +322,10 @@ export default function ReportPage() {
                 className="btn-secondary flex items-center gap-1.5">
                 <Pencil size={14} /> Edit
               </button>
+              <details className="relative">
+                <summary className="btn-primary"><Download size={14} /> Export draft</summary>
+                <div className="review-paper absolute right-0 top-full z-10 mt-2 grid min-w-60 gap-2 p-3">
+                  <PaperLayoutSelect value={layout} onChange={setLayout} />
               <button disabled={downloading === 'docx'} onClick={() => handleDownload('docx')} className="btn-secondary">
                 {downloading === 'docx' ? <Loader2 className="animate-spin" size={14} /> : <FileText size={14} />}
                 {downloading === 'docx' ? 'Generating...' : 'DOCX'}
@@ -275,42 +335,75 @@ export default function ReportPage() {
                 {downloading === 'pdf' ? 'Generating...' : 'PDF'}
               </button>
               <button onClick={() => handleDownload('md')} className="btn-ghost text-xs">MD</button>
+              <button onClick={() => handleDownload('latex')} disabled={downloading === 'latex'} className="btn-secondary">LaTeX</button>
+                </div>
+              </details>
             </>
           )}
         </div>
       </div>
 
       {error && <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400 flex items-center gap-2"><AlertCircle size={14} /> {String(error)}</div>}
+      {editing && <div className="mb-4"><PaperLayoutSelect value={layout} onChange={setLayout} /></div>}
 
-      {/* TOC */}
-      <div className="relative mb-4" ref={tocRef}>
-        <button onClick={() => setShowToc(!showToc)}
-          className="card flex items-center gap-2 py-2.5 px-4 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] w-full">
-          <BookOpen size={13} />
-          <span className="font-medium">Jump to section</span>
-          <span className="text-[var(--text-muted)] mx-1">·</span>
-          <span className="text-[var(--text-muted)]">{tocItems[activeSection]}</span>
-          <ChevronDown size={12} className={`ml-auto transition-transform ${showToc ? 'rotate-180' : ''}`} />
-        </button>
-        {showToc && (
-          <>
-            <div className="fixed inset-0 z-10" onClick={() => setShowToc(false)} />
-            <div className="absolute left-0 right-0 top-full mt-1 z-20 card p-1.5 shadow-xl border border-[var(--border)]">
-              {tocItems.map((heading, i) => (
-                <button key={i} onClick={() => scrollToSection(i)}
-                  className={`w-full text-left text-xs px-3 py-2 rounded-md transition-all ${
-                    activeSection === i ? 'bg-brand-600/20 text-brand-400 font-medium' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
-                  }`}>
-                  {heading}
-                </button>
-              ))}
+      <details className="mb-3 border-y border-[var(--border)] py-2" open={editing || undefined}>
+        <summary className="cursor-pointer font-semibold">Research materials</summary>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link className="btn-secondary" href={`/projects/${id}/papers`}>Open project papers</Link>
+        </div>
+        {editing ? (
+          <label className="mt-3 block text-sm">
+            Notes and experiment logs
+            <textarea className="input mt-2" rows={4} value={researchNotes} onChange={(event) => setResearchNotes(event.target.value)} />
+          </label>
+        ) : researchNotes ? (
+          <p className="mt-3 whitespace-pre-wrap text-sm text-[var(--text-secondary)]">{researchNotes}</p>
+        ) : null}
+      </details>
+
+
+      {!editing && report.sections?.length > 0 && (
+        <details className="pine-panel mb-4 p-4">
+          <summary className="cursor-pointer font-semibold">Review a proposed section revision</summary>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {report.sections.map((section: { heading: string }, index: number) => (
+              <button key={index} type="button" className="btn-secondary" disabled={revising}
+                onClick={() => previewRevision(section.heading)}>{section.heading}</button>
+            ))}
+          </div>
+          {revising && <p role="status" className="mt-3">Preparing a revision…</p>}
+          {revision && (
+            <div className="mt-3 space-y-3">
+              <h3 className="font-semibold">{revision.heading} proposal</h3>
+              <p className="whitespace-pre-wrap">{revision.suggestion}</p>
+              <button type="button" className="btn-primary" onClick={() => {
+                const index = editSections.findIndex((section) => section.heading === revision.heading);
+                if (index < 0) return;
+                setEditSections(editSections.map((section, i) => i === index ? { ...section, content: revision.suggestion } : section));
+                setRevision(null);
+                setEditing(true);
+              }}>Use proposal in editor</button>
+              <button type="button" className="btn-ghost" onClick={() => setRevision(null)}>Dismiss</button>
             </div>
-          </>
-        )}
-      </div>
+          )}
+        </details>
+      )}
 
+      <div className="manuscript-spread editorial-manuscript">
+        <aside className="manuscript-outline">
+          <nav aria-label="Manuscript outline" className="text-sm">
+            <h2 className="mb-2 text-lg font-semibold">Outline</h2>
+            <a href="#section-0">Title</a>
+            <a href="#section-1">Abstract</a>
+            {sections.map((section: { heading: string }, index: number) => (
+              <a key={index} href={`#section-${index + 2}`}>{section.heading || 'Untitled section'}</a>
+            ))}
+            {references.length > 0 && <a href="#manuscript-references">References</a>}
+          </nav>
+        </aside>
+        <div className="min-w-0">
       {/* Paper Content */}
-      <div className="card space-y-6">
+      <div className="card manuscript-document space-y-6">
         {/* Title */}
         <div className="border-b border-[var(--border)] pb-5 text-center" id="section-0">
           {editing ? (
@@ -452,7 +545,7 @@ export default function ReportPage() {
 
         {/* References */}
         {references.length > 0 && (
-          <div id={`section-${tocItems.length - 1}`} className="border-t border-[var(--border)] pt-5">
+          <div id="manuscript-references" className="border-t border-[var(--border)] pt-5">
             <h3 className="text-sm font-bold text-[var(--text-primary)] mb-3 text-center uppercase tracking-wide">References</h3>
             <ol className="space-y-2">
               {references.map((ref: any, i: number) => (
@@ -479,6 +572,18 @@ export default function ReportPage() {
             )}
           </div>
         )}
+      </div>
+
+        <ManuscriptFigures figures={figures} editing={editing} onChange={setFigures} />
+        </div>
+        <aside className="manuscript-inspector" aria-label="Source inspector">
+          <h2 className="text-lg font-semibold">Source inspector</h2>
+          <CitationReview
+            references={references}
+            manuscript={[displayReport.abstract, ...sections.map((section: { content?: string }) => section.content)].join('\n')}
+            papers={projectPapers}
+          />
+        </aside>
       </div>
 
       <div className="mt-6 flex justify-center">

@@ -1,12 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+export type PublicationProfile = {
+  institution: string;
+  department: string;
+  publication_email: string;
+  location: string;
+};
+
 interface User {
   id: string;
   email: string;
   name: string;
   skill_level: string;
   interests: string[];
+  publication_profile?: PublicationProfile | null;
   preferred_provider: string;
   preferred_model: string;
 }

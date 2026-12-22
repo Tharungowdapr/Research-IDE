@@ -8,6 +8,7 @@ import {
   BookMarked, Share2, Filter, RefreshCw,
 } from 'lucide-react';
 import { projectsAPI, agentsAPI, papersAPI, pipelineAPI } from '@/services/api';
+import { EvidenceComparison } from '@/components/ResearchEvidence';
 import { showToast } from '@/components/ErrorToast';
 import { LiteratureReview } from '@/components/LiteratureReview';
 import CitationGraph from '@/components/CitationGraph';
@@ -158,6 +159,7 @@ export default function PapersPage() {
       )}
 
       {/* Analysis Tools */}
+      <EvidenceComparison papers={papers} />
       {papers.length > 0 && (
         <div className="mb-3 flex items-center gap-2">
           <button

@@ -1,27 +1,11 @@
 import type { Metadata } from 'next';
-import { Crimson_Pro, Atkinson_Hyperlegible, JetBrains_Mono } from 'next/font/google';
+import '@fontsource-variable/crimson-pro';
+import '@fontsource/atkinson-hyperlegible/400.css';
+import '@fontsource/atkinson-hyperlegible/700.css';
+import '@fontsource-variable/jetbrains-mono';
 import './globals.css';
+import './pine.css';
 import { Providers } from './providers';
-
-const crimsonPro = Crimson_Pro({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-heading',
-  weight: ['400', '500', '600', '700'],
-});
-
-const atkinson = Atkinson_Hyperlegible({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-body',
-  weight: ['400', '700'],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-mono',
-});
 
 export const metadata: Metadata = {
   title: 'ResearchIDE — AI-Powered Research Platform',
@@ -37,7 +21,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${crimsonPro.variable} ${atkinson.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" suppressHydrationWarning>
       <body className="antialiased" style={{ fontFamily: 'var(--font-body), system-ui, sans-serif' }}>
         <Providers>{children}</Providers>
       </body>

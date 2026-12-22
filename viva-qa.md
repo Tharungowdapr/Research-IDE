@@ -1,6 +1,6 @@
 # ResearchIDE — Viva / Evaluation Q&A
 
-**Tharun Gowda A P — 1RV23AI114 — RVCE 2025-26**
+**Tharun Gowda P R — 1RV23AI114 — B.E. Artificial Intelligence & Machine Learning, RVCE (2023–2027)**
 
 ---
 

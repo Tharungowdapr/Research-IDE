@@ -71,3 +71,5 @@ See [CI](.github/workflows/ci.yml), [Docker Compose](docker-compose.yml), and [c
 | [Changelog](CHANGELOG.md) | Project history |
 
 Generated text, citations, and research claims require review against the underlying evidence. See [LICENSE](LICENSE).
+
+Maintained by **Tharun Gowda P R**, B.E. Artificial Intelligence & Machine Learning, RVCE (2023–2027).
